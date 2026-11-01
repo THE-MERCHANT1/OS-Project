@@ -1,5 +1,0 @@
-# Build output
-obj/
-
-# Generated Bochs images
-*.img
