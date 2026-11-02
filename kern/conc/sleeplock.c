@@ -12,6 +12,7 @@
 #include "../cpu/cpu.h"
 #include "../proc/user_environment.h"
 
+
 /************************************************************************************/
 //==================================================================================//
 //============================== GIVEN FUNCTIONS ===================================//
@@ -45,11 +46,17 @@ int holding_sleeplock(struct sleeplock *lk)
 //=====================================================================================//
 void acquire_sleeplock(struct sleeplock *lk)
 {
-	//TODO: [PROJECT'26.GM#4] BLOCKING - [16] SleepLock acquire_sleeplock
-	//Your code is here
-	//Comment the following line
-	panic("acquire_sleeplock() is not implemented yet...!!");
+	acquire_kspinlock(&lk->lk);
+	while(lk->locked==1){
+		sleep(&lk->chan,&lk->lk);
+	}
+
+	lk->lk=1;
+	lk->pid=get_cpu_proc()->env_id;
+	release_kspinlock(&lk->lk);
+	//panic("acquire_sleeplock() is not implemented yet...!!");
 }
+
 
 void release_sleeplock(struct sleeplock *lk)
 {
