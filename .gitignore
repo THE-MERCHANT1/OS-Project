@@ -1,5 +1,5 @@
 # Build output
 obj/
-.settings
+.settings/
 # Generated Bochs images
 *.img
