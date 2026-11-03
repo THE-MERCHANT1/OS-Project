@@ -8,7 +8,7 @@
 #include "../conc/kspinlock.h"
 #include "../conc/ksemaphore.h"
 #include <kern/cpu/cpu.h>
-
+#include <kern/mem/paging_helpers.h>
 /************************************************************************************/
 //==================================================================================//
 //============================== GIVEN FUNCTIONS ===================================//
@@ -39,18 +39,48 @@ void kheap_init()
 /**************************************************/
 /* BLOCK ALLOCATOR */
 /**************************************************/
-void* create_buddy_space()
+// No. of pages
+static uint32 allocPagesAt[(KERNEL_HEAP_MAX - KERNEL_HEAP_START) / PAGE_SIZE];
+
+// get index of page in al./.locpagesat
+static uint32 page_index(uint32 va)
 {
-	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [4] create_buddy_space
+    return (va - KERNEL_HEAP_START) / PAGE_SIZE;
+}
+
+void *create_buddy_space()
+{
+	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [5] delete_buddy_space
 	//Your code is here
-	//Comment the following line
-	panic("create_buddy_space() not implemented");
+	uint32 va = kheapPageAllocBreak;
+
+	        if (va > KERNEL_HEAP_MAX - PAGE_SIZE)
+	            return NULL;
+
+	        int ret = alloc_page(ptr_page_directory, va, PERM_WRITEABLE, 1);
+	        if (ret != 0)
+	            return NULL;
+
+	        allocPagesAt[page_index(va)] = 0xFFFFFFFF;
+
+	        kheapPageAllocBreak += PAGE_SIZE;
+
+	        return (void*)va;
+	//panic("create_buddy_space() not implemented");
 }
 
 void  delete_buddy_space(void *va)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [5] delete_buddy_space
 	//Your code is here
+	if (va == NULL)
+	            return;
+
+	        uint32 address = (uint32)va;
+
+	        allocPagesAt[page_index(address)] = 0;
+
+	        unmap_frame(ptr_page_directory, address);
 	//Comment the following line
 	panic("delete_buddy_space() not implemented");
 }
@@ -58,34 +88,44 @@ void  delete_buddy_space(void *va)
 /**************************************************/
 /* PAGE ALLOCATOR */
 /**************************************************/
-void* kmalloc(unsigned int size)
+
+void *kmalloc(unsigned int size)   //fe error hena
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [6] kmalloc
-	//Your code is here
+
 	//Comment the following line
-	kpanic_into_prompt("kmalloc() is not implemented yet...!!");
+    kpanic_into_prompt("kmalloc() is not implemented yet...!!");
 
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #ALLOCATED PAGES) IS REQUIRED */
-
 }
 
 void kfree(void* virtual_address)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [7] kfree
 	//Your code is here
-	//Comment the following line
+	//Comment the following
 	panic("kfree() not implemented");
-
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #FREED PAGES) IS REQUIRED */
-
 }
 
 unsigned int kheap_physical_address(unsigned int virtual_address)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [8] kheap_physical_address
 	//Your code is here
+	uint32 *ptr_page_table = NULL;
+
+
+	 int ret_val = get_page_table(ptr_page_directory, virtual_address, &ptr_page_table);
+	 if (ret_val == TABLE_NOT_EXIST || ptr_page_table == NULL)
+	        return 0;
+
+	    uint32 pte = ptr_page_table[PTX(virtual_address)];
+
+	    if ((pte & PERM_PRESENT) != PERM_PRESENT)
+	        return 0;
+	    return EXTRACT_ADDRESS(pte) + PGOFF(virtual_address);
 	//Comment the following line
-	panic("kheap_physical_address() is not implemented yet...!!");
+	//panic("kheap_physical_address() is not implemented yet...!!");
 
 	/*EFFICIENT IMPLEMENTATION ~O(1) IS REQUIRED */
 }
@@ -94,8 +134,13 @@ unsigned int kheap_virtual_address(unsigned int physical_address)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [9] kheap_virtual_address
 	//Your code is here
-	//Comment the following line
-	panic("kheap_virtual_address() is not implemented yet...!!");
+	 struct FrameInfo *ptr_frame_info = to_frame_info(physical_address);
+
+	    if (ptr_frame_info->va == 0)
+	        return 0;
+
+	    return ptr_frame_info->va + PGOFF(physical_address);
+	//panic("kheap_virtual_address() is not implemented yet...!!");
 
 	/*EFFICIENT IMPLEMENTATION ~O(1) IS REQUIRED */
 }
