@@ -54,34 +54,58 @@ void *create_buddy_space()
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [5] delete_buddy_space
 	//Your code is here
-	uint32 va = kheapPageAllocBreak;
+	bool held = holding_kspinlock(&kheapLock);
+		if (!held)
+			acquire_kspinlock(&kheapLock);
 
-	        if (va > KERNEL_HEAP_MAX - PAGE_SIZE)
-	            return NULL;
+		uint32 va = kheapPageAllocBreak;
 
-	        int ret = alloc_page(ptr_page_directory, va, PERM_WRITEABLE, 1);
-	        if (ret != 0)
-	            return NULL;
+		// No room for one more page
+		if (va > KERNEL_HEAP_MAX - PAGE_SIZE)
+		{
+			if (!held) release_kspinlock(&kheapLock);
+			return NULL;
+		}
 
-	        allocPagesAt[page_index(va)] = 0xFFFFFFFF;
+		// Allocate & map one page (zeroed)
+		if (alloc_page(ptr_page_directory, va, PERM_WRITEABLE, 1) != 0)
+		{
+			if (!held) release_kspinlock(&kheapLock);
+			return NULL;
+		}
 
-	        kheapPageAllocBreak += PAGE_SIZE;
+		// Record the VA in the frame so kheap_virtual_address works for buddy pages
+		uint32 *tbl;
+		struct FrameInfo *fi = get_frame_info(ptr_page_directory, va, &tbl);
+		if (fi) fi->va = va;
 
-	        return (void*)va;
-	//panic("create_buddy_space() not implemented");
+		// Mark the page as a buddy page and extend the break
+		allocPagesAt[page_index(va)] = 0xFFFFFFFF;
+		kheapPageAllocBreak += PAGE_SIZE;
+
+		if (!held) release_kspinlock(&kheapLock);
+		return (void *)va;
+	panic("create_buddy_space() not implemented");
 }
 
 void  delete_buddy_space(void *va)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [5] delete_buddy_space
 	//Your code is here
-	if (va == NULL)return;
+	if (va == NULL)
+			return;
 
-    uint32 address = (uint32)va;
-    acquire_kspinlock(&kheapLock);
-    allocPagesAt[page_index(address)] = 0;
-    unmap_frame(ptr_page_directory, address);
-    release_kspinlock(&kheapLock);
+		uint32 address = (uint32)va;
+
+		bool held = holding_kspinlock(&kheapLock);
+		if (!held)
+			acquire_kspinlock(&kheapLock);
+
+		allocPagesAt[page_index(address)] = 0;
+		unmap_frame(ptr_page_directory, address);
+
+		if (!held)
+			release_kspinlock(&kheapLock);
 
 	//Comment the following line
 	//panic("delete_buddy_space() not implemented");
@@ -95,69 +119,113 @@ void *kmalloc(unsigned int size)   //fe error hena
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [6] kmalloc
 	if (size == 0)
-			return NULL;
+	            return NULL;
+	        if (size <= DYN_ALLOC_MAX_BLOCK_SIZE){
 
-    if (size <= DYN_ALLOC_MAX_BLOCK_SIZE)
-			return alloc_block(size);
+	            return alloc_block(size);
+	}
+	        if (size > KERNEL_HEAP_MAX - KERNEL_HEAP_START)
+	            return NULL;
 
-	if (size > KERNEL_HEAP_MAX - KERNEL_HEAP_START)
-			return NULL;
+	        uint32 numPages = ROUNDUP(size, PAGE_SIZE) / PAGE_SIZE;
+	        bool held = holding_kspinlock(&kheapLock);
+	        if (!held)
+	            acquire_kspinlock(&kheapLock);
 
-	uint32 numPages   = ROUNDUP(size, PAGE_SIZE) / PAGE_SIZE;
-	uint32 totalPages = (kheapPageAllocBreak - KERNEL_HEAP_START) / PAGE_SIZE;
+	        uint32 totalPages = (kheapPageAllocBreak - KERNEL_HEAP_START) / PAGE_SIZE;
+	        uint32 exactidx = 0xFFFFFFFF, worstidx = 0xFFFFFFFF, worstlen = 0;
+	        uint32 i = 0;
 
-	uint32 exactidx = 0xFFFFFFFF;
-    uint32 worstidx = 0xFFFFFFFF;
-    uint32 worstlen = 0;
-	uint32 i = 0;
-	while (i < totalPages)
-	{
-	   uint32 v = allocPagesAt[i];
-	        if (v == 0xFFFFFFFF) { i++; continue;}      //buddy page
-	        if (v != 0)          { i += v; continue;}
+	        while (i < totalPages)
+	        {
+	            uint32 v = allocPagesAt[i];
+	            if (v == 0xFFFFFFFF) { i++; continue; }
+	            if (v != 0)          { i += v; continue; }
 
-	        uint32 start = i;
-	               while (i < totalPages && allocPagesAt[i] == 0)  // b
-	                   i++;
-	        uint32 len = i - start;
-	        if (len == numPages) { exactidx = start; break; }
-	//Comment the following line
-    kpanic_into_prompt("kmalloc() is not implemented yet...!!");
+	            uint32 start = i;
+	            while (i < totalPages && allocPagesAt[i] == 0)
+	                i++;
+	            uint32 len = i - start;
+
+	            if (len == numPages) { exactidx = start; break; }
+	            if (len > numPages && len > worstlen) { worstlen = len; worstidx = start; }
+	        }
+
+	        uint32 idx = (exactidx != 0xFFFFFFFF) ? exactidx : worstidx;
+	        if (idx == 0xFFFFFFFF)
+	        {
+	            if (kheapPageAllocBreak + numPages * PAGE_SIZE > KERNEL_HEAP_MAX)
+	            {
+	                if (!held)
+	                    release_kspinlock(&kheapLock);
+	                return NULL;
+	            }
+	            idx = totalPages;
+	            kheapPageAllocBreak += numPages * PAGE_SIZE;
+	        }
+
+	        uint32 va = KERNEL_HEAP_START + idx * PAGE_SIZE;
+	        for (uint32 p = 0; p < numPages; p++)
+	        {
+	            uint32 pva = va + p * PAGE_SIZE;
+	            uint32 *tbl;
+	            alloc_page(ptr_page_directory, pva, PERM_WRITEABLE, 0);
+	            get_frame_info(ptr_page_directory, pva, &tbl)->va = pva;
+	        }
+	        allocPagesAt[idx] = numPages;
+
+	        if (!held)
+	            release_kspinlock(&kheapLock);
+	        return (void*)va;
 
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #ALLOCATED PAGES) IS REQUIRED */
+	panic("kfree: address was not allocated");   // also catches double free
+
 }
 
 void kfree(void* virtual_address)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [7] kfree
 	//Your code is here
-	uint32 va = (uint32)virtual_address;
+	if (virtual_address == NULL)
+	        return;
 
-		if (va < KERNEL_HEAP_START || va >= kheapPageAllocBreak)
-			panic("kfree: invalid address");
+	    uint32 va = (uint32)virtual_address;
 
-		uint32 pageVA = ROUNDDOWN(va, PAGE_SIZE);
-		uint32 idx = page_index(pageVA);
+	    bool held = holding_kspinlock(&kheapLock);
+	    if (!held)
+	        acquire_kspinlock(&kheapLock);
 
-		// CASE 1: the page is a buddy page -> small block
-		if (allocPagesAt[idx] == 0xFFFFFFFF)
-		{
-			free_block(virtual_address);     // ASSUMED name: the free function in your buddy file
-			return;
-		}
+	    if (va < KERNEL_HEAP_START || va >= kheapPageAllocBreak)
+	        panic("kfree: invalid address");
 
-		// CASE 2: page allocation
-		if (va != pageVA)
-			panic("kfree: address is not page aligned");
+	    uint32 pageVA = ROUNDDOWN(va, PAGE_SIZE);
+	    uint32 idx = page_index(pageVA);
 
-		uint32 num_pages = allocPagesAt[idx];
-		if (num_pages == 0)
-			panic("kfree: address was not allocated");   // also catches double free
+	    // CASE 1: the page is a buddy page -> small block
+	    if (allocPagesAt[idx] == 0xFFFFFFFF)
+	    {
+	        free_block(virtual_address);
+	        if (!held)
+	            release_kspinlock(&kheapLock);
+	        return;
+	    }
 
-		for (uint32 i = 0; i < num_pages; i++)
-			unmap_frame(ptr_page_directory, pageVA + i * PAGE_SIZE);
+	    // CASE 2: page allocation
+	    if (va != pageVA)
+	        panic("kfree: address is not page aligned");
 
-		allocPagesAt[idx] = 0;
+	    uint32 num_pages = allocPagesAt[idx];
+	    if (num_pages == 0)
+	        panic("kfree: address was not allocated");   // also catches double free
+
+	    for (uint32 i = 0; i < num_pages; i++)
+	        unmap_frame(ptr_page_directory, pageVA + i * PAGE_SIZE);
+
+	    allocPagesAt[idx] = 0;
+
+	    if (!held)
+	        release_kspinlock(&kheapLock);
 	//Comment the following
 	//panic("kfree() not implemented");
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #FREED PAGES) IS REQUIRED */
@@ -197,8 +265,6 @@ unsigned int kheap_virtual_address(uint32 physical_address)
 	    }
 	    return ptr_frame_info->va + PGOFF(physical_address);
 	//panic("kheap_virtual_address() is not implemented yet...!!");
-
-	/*EFFICIENT IMPLEMENTATION ~O(1) IS REQUIRED */
 }
 
 //=================================================================================//
