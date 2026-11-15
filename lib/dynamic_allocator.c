@@ -51,9 +51,7 @@ __inline__ uint32 get_block_size(void *va)
 	{
 		return 0;
 	}
-	struct BlockMetaData *meta =
-			(struct BlockMetaData *)((uint32)va - META_DATA_SIZE);
-
+	struct BlockMetaData *meta =(struct BlockMetaData *)((uint32)va - META_DATA_SIZE);
 	return BLOCK_SIZE(meta->level);
 }
 	//Comment the following line
@@ -65,64 +63,68 @@ void *alloc_block(uint32 requiredSize)
 {
 	//TODO: [PROJECT'26.GM#1] DYNAMIC ALLOCATOR - [2] alloc_block
 		//Your code is here
-		if (requiredSize == 0)
+		if (requiredSize == 0 || requiredSize > DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE)
 			return NULL;
+
 		uint32 total = requiredSize + META_DATA_SIZE;
 
-
+		// Find the suitable level
 		uint32 level = BUDDY_LOWER_LEVEL;
 		while (BLOCK_SIZE(level) < total)
-		{
 			level++;
-		}
-		//e7na feen fe elpage nafsha
-		uint32 pos = level;
-		while   (pos <= BUDDY_UPPER_LEVEL && LIST_SIZE(&freeBlockLists[pos]) == 0)
-		{
-			pos++;
-		}
-		if (pos > BUDDY_UPPER_LEVEL)
-			{
-			void *page = NULL;
-					if (page == NULL)
-						return NULL;
-			struct BlockMetaData *left  = (struct BlockMetaData *)page;
 
+
+
+		// Find the nearest non-empty list at this level or above
+		uint32 pos = level;
+		while (pos <= BUDDY_UPPER_LEVEL && LIST_SIZE(&freeBlockLists[pos]) == 0)
+			pos++;
+
+		// CASE 1: no block exists -> get a page from the OS and split it into two buddies
+		if (pos > BUDDY_UPPER_LEVEL)
+		{
+			void *page = create_buddy_space();
+			if (page == NULL)
+			{
+
+				return NULL;                                  // CASE 3: no memory
+			}
+
+			struct BlockMetaData *left  = (struct BlockMetaData *)page;
 			struct BlockMetaData *right = (struct BlockMetaData *)((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
 
-			left->level    = BUDDY_UPPER_LEVEL;  left->is_free  = 1;
-
+			left->level  = BUDDY_UPPER_LEVEL;  left->is_free  = 1;
 			right->level = BUDDY_UPPER_LEVEL;  right->is_free = 1;
 
 			LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], left);
 			LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], right);
 			pos = BUDDY_UPPER_LEVEL;
-			}
+		}
 
+		// Split down until the desired level is reached
 		while (pos > level)
-			{
-				struct BlockMetaData *blk = LIST_FIRST(&freeBlockLists[pos]);
-				LIST_REMOVE(&freeBlockLists[pos], blk);
+		{
+			struct BlockMetaData *blk = LIST_FIRST(&freeBlockLists[pos]);
+			LIST_REMOVE(&freeBlockLists[pos], blk);
 
-				pos--;
-				struct   BlockMetaData *left  = blk;
-				struct BlockMetaData *right = (struct BlockMetaData *)((uint32)blk + BLOCK_SIZE(pos));
+			pos--;
+			struct BlockMetaData *left  = blk;
+			struct BlockMetaData *right = (struct BlockMetaData *)((uint32)blk + BLOCK_SIZE(pos));
 
-				left->level  = pos;
-				left->is_free  = 1;
+			left->level  = pos;  left->is_free  = 1;
+			right->level = pos;  right->is_free = 1;
 
-				right->level = pos;
-				right->is_free = 1;
+			LIST_INSERT_TAIL(&freeBlockLists[pos], left);
+			LIST_INSERT_TAIL(&freeBlockLists[pos], right);
+		}
 
-				LIST_INSERT_TAIL(&freeBlockLists[pos], left);
-				LIST_INSERT_TAIL(&freeBlockLists[pos], right);
-			}
+		// CASE 2: a block exists -> allocate it & update the data structures
 		struct BlockMetaData *blk = LIST_FIRST(&freeBlockLists[level]);
 		LIST_REMOVE(&freeBlockLists[level], blk);
 		blk->is_free = 0;
 
-		return (void *)((uint32)blk + META_DATA_SIZE);
 
+		return (void *)((uint32)blk + META_DATA_SIZE);
 
 	//Comment the following line
 	//panic("alloc_block() not implemented");
