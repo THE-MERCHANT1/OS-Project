@@ -62,68 +62,54 @@ __inline__ uint32 get_block_size(void *va)
 void *alloc_block(uint32 requiredSize)
 {
 	//TODO: [PROJECT'26.GM#1] DYNAMIC ALLOCATOR - [2] alloc_block
-		//Your code is here
 		if (requiredSize == 0 || requiredSize > DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE)
 			return NULL;
 
 		uint32 total = requiredSize + META_DATA_SIZE;
 
-		// Find the suitable level
 		uint32 level = BUDDY_LOWER_LEVEL;
 		while (BLOCK_SIZE(level) < total)
 			level++;
-
-
 
 		// Find the nearest non-empty list at this level or above
 		uint32 pos = level;
 		while (pos <= BUDDY_UPPER_LEVEL && LIST_SIZE(&freeBlockLists[pos]) == 0)
 			pos++;
 
-		// CASE 1: no block exists -> get a page from the OS and split it into two buddies
+		struct BlockMetaData *blk;
 		if (pos > BUDDY_UPPER_LEVEL)
 		{
+			// No block exists: new page = two level-UPPER buddies
 			void *page = create_buddy_space();
 			if (page == NULL)
-			{
+				return NULL;
 
-				return NULL;                                  // CASE 3: no memory
-			}
-
-			struct BlockMetaData *left  = (struct BlockMetaData *)page;
-			struct BlockMetaData *right = (struct BlockMetaData *)((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
-
-			left->level  = BUDDY_UPPER_LEVEL;  left->is_free  = 1;
-			right->level = BUDDY_UPPER_LEVEL;  right->is_free = 1;
-
-			LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], left);
+			blk = (struct BlockMetaData *)page;       // left half, used directly
+			struct BlockMetaData *right =
+				(struct BlockMetaData *)((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
+			right->level   = BUDDY_UPPER_LEVEL;
+			right->is_free = 1;
 			LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], right);
 			pos = BUDDY_UPPER_LEVEL;
 		}
+		else
+		{
+			blk = LIST_FIRST(&freeBlockLists[pos]);
+			LIST_REMOVE(&freeBlockLists[pos], blk);
+		}
 
-		// Split down until the desired level is reached
+		// Split down: keep the left half, free the right half at each level
 		while (pos > level)
 		{
-			struct BlockMetaData *blk = LIST_FIRST(&freeBlockLists[pos]);
-			LIST_REMOVE(&freeBlockLists[pos], blk);
-
 			pos--;
-			struct BlockMetaData *left  = blk;
 			struct BlockMetaData *right = (struct BlockMetaData *)((uint32)blk + BLOCK_SIZE(pos));
-
-			left->level  = pos;  left->is_free  = 1;
-			right->level = pos;  right->is_free = 1;
-
-			LIST_INSERT_TAIL(&freeBlockLists[pos], left);
+			right->level   = pos;
+			right->is_free = 1;
 			LIST_INSERT_TAIL(&freeBlockLists[pos], right);
 		}
 
-		// CASE 2: a block exists -> allocate it & update the data structures
-		struct BlockMetaData *blk = LIST_FIRST(&freeBlockLists[level]);
-		LIST_REMOVE(&freeBlockLists[level], blk);
+		blk->level   = level;
 		blk->is_free = 0;
-
-
 		return (void *)((uint32)blk + META_DATA_SIZE);
 
 	//Comment the following line
