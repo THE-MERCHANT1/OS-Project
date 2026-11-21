@@ -231,12 +231,35 @@ void sched_init_MLFQ(uint8 numOfLevels, uint8 *quantumOfEachLevel, uint32 starvT
 	//=========================================
 
 	//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [2] sched_init_MLFQ
-	{
+
 		//Your code is here
 		//Comment the following line
-		panic("sched_init_MLFQ() is not implemented yet...!!");
+		num_of_ready_queues=numOfLevels;
+		quantums=kmalloc(numOfLevels * sizeof(uint8));
+		if(quantums == NULL)
+		{
+			panic("Kernel returned a NULL pointer");
 
-	}
+		}
+		for(int i=0;i<numOfLevels;i++)
+		{
+			quantums[i]=quantumOfEachLevel[i];
+		}
+		ProcessQueues.env_ready_queues=kmalloc(numOfLevels * sizeof(struct Env_Queue));
+		if(ProcessQueues.env_ready_queues==NULL)
+		{
+			panic("Kernel returned a NULL pointer");
+		}
+		for(int i=0;i<numOfLevels;i++)
+		{
+			init_queue(&ProcessQueues.env_ready_queues[i]);
+		}
+		sched_set_starv_thresh(starvThresh);
+
+
+		//panic("sched_init_MLFQ() is not implemented yet...!!");
+
+
 
 	//=========================================
 	//DON'T CHANGE THESE LINES=================

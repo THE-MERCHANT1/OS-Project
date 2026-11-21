@@ -684,7 +684,8 @@ void sched_set_starv_thresh(uint32 starvThresh)
 	//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [1] sched_set_starv_thresh
 	//Your code is here
 	//Comment the following line
-	panic("sched_set_starv_thresh() is not implemented yet...!!");
+	starvation_Threshold=starvThresh;
+	//	panic("sched_set_starv_thresh() is not implemented yet...!!");
 }
 /************************************************************************************/
 
