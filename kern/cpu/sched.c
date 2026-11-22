@@ -345,7 +345,36 @@ struct Env* fos_scheduler_MLFQ()
 	//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [3] fos_scheduler_MLFQ
 	//Your code is here
 	//Comment the following line
-	panic("fos_scheduler_MLFQ() is not implemented yet...!!");
+	struct Env *next_env = NULL;
+	struct Env *cur_env = get_cpu_proc();
+	if (cur_env != NULL)
+	{
+		if(cur_env->priority>=num_of_ready_queues)
+		{
+			cur_env->priority=num_of_ready_queues-1;
+		}
+		if(cur_env->priority<num_of_ready_queues-1)
+		{
+			cur_env->priority++;
+		}
+
+		cur_env->enqueue_tick=ticks;
+		enqueue(&(ProcessQueues.env_ready_queues[cur_env->priority]), cur_env);
+	}
+	for(int i=0;i<num_of_ready_queues;i++)
+			{
+				if(queue_size(&ProcessQueues.env_ready_queues[i])>0)
+				{
+					next_env=dequeue(&ProcessQueues.env_ready_queues[i]);
+					if(quantums[i]>0){
+					cpuclk_set_counter(quantums[i]);
+					}
+					else{cpuclk_stop();}
+					return next_env;
+				}
+			}
+	return NULL;
+	//panic("fos_scheduler_MLFQ() is not implemented yet...!!");
 }
 
 //=========================
@@ -382,8 +411,29 @@ void clock_interrupt_handler(struct Trapframe* tf)
 	{
 		//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [4] clock_interrupt_handler
 		//Your code is here
+		acquire_kspinlock(&ProcessQueues.qlock);
+
+		for(int i=1;i<num_of_ready_queues;i++)
+		{
+			struct Env* env=LIST_FIRST(&ProcessQueues.env_ready_queues[i]);
+					while(env!=NULL)
+					{
+						struct Env*next=LIST_NEXT(env);
+						if(ticks-env->enqueue_tick>starvation_Threshold)
+						{
+							remove_from_queue(&ProcessQueues.env_ready_queues[i],env);
+							env->priority--;
+							env->enqueue_tick=ticks;
+							enqueue(&ProcessQueues.env_ready_queues[env->priority],env);
+						}
+						env=next;
+
+					}
+		}
+
+		release_kspinlock(&ProcessQueues.qlock);
 		//Comment the following line
-		panic("clock_interrupt_handler() is not implemented yet...!!");
+		//panic("clock_interrupt_handler() is not implemented yet...!!");
 	}
 
 	/********DON'T CHANGE THESE LINES***********/
