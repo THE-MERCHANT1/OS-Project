@@ -48,9 +48,8 @@ __inline__ uint32 get_block_size(void *va)
 	//TODO: [PROJECT'26.GM#1] DYNAMIC ALLOCATOR - [1] get_block_size
 	//Your code is here
 	if(va == NULL)
-	{
 		return 0;
-	}
+
 	struct BlockMetaData *meta =(struct BlockMetaData *)((uint32)va - META_DATA_SIZE);
 	return BLOCK_SIZE(meta->level);
 }
@@ -65,13 +64,12 @@ void *alloc_block(uint32 requiredSize)
 		if (requiredSize == 0 || requiredSize > DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE)
 			return NULL;
 
-		uint32 total = requiredSize + META_DATA_SIZE;
+		uint32 totalalloc = requiredSize + META_DATA_SIZE;
 
 		uint32 level = BUDDY_LOWER_LEVEL;
-		while (BLOCK_SIZE(level) < total)
+		while (BLOCK_SIZE(level) < totalalloc)
 			level++;
 
-		// Find the nearest non-empty list at this level or above
 		uint32 pos = level;
 		while (pos <= BUDDY_UPPER_LEVEL && LIST_SIZE(&freeBlockLists[pos]) == 0)
 			pos++;
@@ -79,17 +77,17 @@ void *alloc_block(uint32 requiredSize)
 		struct BlockMetaData *blk;
 		if (pos > BUDDY_UPPER_LEVEL)
 		{
-			// No block exists: new page = two level-UPPER buddies
 			void *page = create_buddy_space();
 			if (page == NULL)
 				return NULL;
 
-			blk = (struct BlockMetaData *)page;       // left half, used directly
+			blk = (struct BlockMetaData *)page;  //LEFT
 			struct BlockMetaData *right =
-				(struct BlockMetaData *)((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
+					(struct BlockMetaData *)  ((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
 			right->level   = BUDDY_UPPER_LEVEL;
 			right->is_free = 1;
 			LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], right);
+
 			pos = BUDDY_UPPER_LEVEL;
 		}
 		else
@@ -98,7 +96,6 @@ void *alloc_block(uint32 requiredSize)
 			LIST_REMOVE(&freeBlockLists[pos], blk);
 		}
 
-		// Split down: keep the left half, free the right half at each level
 		while (pos > level)
 		{
 			pos--;
@@ -130,8 +127,8 @@ void free_block(void *va)
 
 
 	if (block-> is_free)
-
 		return;
+
 	uint32 level = block->level;
 
 	block->is_free = 1;
@@ -200,17 +197,16 @@ void *realloc_block(void* va, uint32 newSize)
     	uint32 oldLevel  = block->level;
     	uint32 oldUsable = BLOCK_SIZE(oldLevel) - META_DATA_SIZE;
 
-    	// Level needed for the new size
+
     	uint32 total = newSize + META_DATA_SIZE;
     	uint32 newLevel = BUDDY_LOWER_LEVEL;
     	while (BLOCK_SIZE(newLevel) < total)
     		newLevel++;
 
-    	// CASE 1: same level -> nothing to do
-    	if (newLevel == oldLevel)
+       	if (newLevel == oldLevel)
     		return va;
 
-    	// CASE 2: shrink in place -> give back the upper halves
+
     	if (newLevel < oldLevel)
     	{
     		uint32 lvl = oldLevel;
@@ -226,15 +222,14 @@ void *realloc_block(void* va, uint32 newSize)
     		return va;
     	}
 
-    	// CASE 3: grow in place if, at every level up to newLevel,
-    	// the block is the left buddy and its right buddy is free at that level
+
     	uint32 pageStart = ROUNDDOWN((uint32)block, PAGE_SIZE);
     	uint32 offset    = (uint32)block - pageStart;
     	int canGrow = 1;
 
     	for (uint32 l = oldLevel; l < newLevel; l++)
     	{
-    		if (offset & BLOCK_SIZE(l)) { canGrow = 0; break; }      // we are a right buddy
+    		if (offset & BLOCK_SIZE(l)) { canGrow = 0; break; }
     		struct BlockMetaData *buddy = (struct BlockMetaData *)(pageStart + offset + BLOCK_SIZE(l));
     		if (!buddy->is_free || buddy->level != l) { canGrow = 0; break; }
     	}
@@ -246,16 +241,16 @@ void *realloc_block(void* va, uint32 newSize)
     			struct BlockMetaData *buddy = (struct BlockMetaData *)(pageStart + offset + BLOCK_SIZE(l));
     			LIST_REMOVE(&freeBlockLists[l], buddy);
     		}
-    		block->level = newLevel;       // block stays allocated, contents untouched
+    		block->level = newLevel;
     		return va;
     	}
 
     	// CASE 4: move to a new block
     	void *newVa = alloc_block(newSize);
     	if (newVa == NULL)
-    		return NULL;                   // old block stays valid
+    		return NULL;
 
-    	memcpy(newVa, va, oldUsable);      // oldUsable < newSize here, so the copy fits
+    	memcpy(newVa, va, oldUsable);
     	free_block(va);
     	return newVa;
 
