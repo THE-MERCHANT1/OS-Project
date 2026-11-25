@@ -288,13 +288,14 @@ unsigned int kheap_virtual_address(uint32 physical_address)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [9] kheap_virtual_address
 	//Your code is here
-	 struct FrameInfo *ptr_frame_info = to_frame_info(physical_address);
+	if (PPN(physical_address) >= number_of_frames)
+			return 0;
 
-	    if (ptr_frame_info->va == 0)
-	    {
-	    	return 0;
-	    }
-	    return ptr_frame_info->va + PGOFF(physical_address);
+		struct FrameInfo *ptr_frame_info = to_frame_info(physical_address);
+
+		if (ptr_frame_info->va == 0)
+			return 0;
+		return ptr_frame_info->va + PGOFF(physical_address);
 	//panic("kheap_virtual_address() is not implemented yet...!!");
 }
 

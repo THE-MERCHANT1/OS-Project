@@ -167,6 +167,7 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 {
 	//TODO: [PROJECT'26.IM#2] USER HEAP - [4] allocate_user_mem
 	//Your code is here
+
 	//Comment the following line
 	panic("allocate_user_mem() is not implemented yet...!!");
 }
