@@ -201,7 +201,7 @@ void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 			env_page_ws_invalidate(e,i);
 	}
 	//Comment the following line
-	panic("free_user_mem() is not implemented yet...!!");
+//	panic("free_user_mem() is not implemented yet...!!");
 }
 
 //=====================================
