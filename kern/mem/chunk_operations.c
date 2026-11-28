@@ -172,10 +172,10 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 	for (uint32 i = start; i < end; i += PAGE_SIZE){
 		uint32 *ptr_page_table = NULL;
 		if (get_page_table(e->env_page_directory, i, &ptr_page_table) == TABLE_IN_MEMORY)
-			pt_set_page_permissions(e, i, PERM_UHPAGE, 0);
+			pt_set_page_permissions(e->env_page_directory, i, PERM_UHPAGE, 0);
 		else{
 			create_page_table(e->env_page_directory, i);
-			pt_set_page_permissions(e, i, PERM_UHPAGE, 0);
+			pt_set_page_permissions(e->env_page_directory, i, PERM_UHPAGE, 0);
 		}
 	}
 	//Comment the following line
@@ -195,7 +195,7 @@ void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 	for (uint32 i = start; i < end; i += PAGE_SIZE){
 		uint32 *ptr_page_table = NULL;
 		if (get_page_table(e->env_page_directory, i, &ptr_page_table) == TABLE_IN_MEMORY){
-			pt_set_page_permissions(e, i, 0,PERM_UHPAGE);
+			pt_set_page_permissions(e->env_page_directory, i, 0,PERM_UHPAGE);
 		}
 			pf_remove_env_page(e,i);
 			env_page_ws_invalidate(e,i);
