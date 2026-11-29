@@ -442,6 +442,10 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 				else
 				{
 					struct WorkingSetElement *victim = LIST_LAST(&(faulted_env->page_WS_second_list));
+
+					if (victim == NULL)
+						panic("page fault handler: LRU replacement with an empty second list");
+
 					uint32 victim_va = victim->virtual_address;
 
 					if (pt_get_page_permissions(faulted_env->env_page_directory, victim_va) & PERM_MODIFIED)
@@ -451,7 +455,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 							get_frame_info(faulted_env->env_page_directory, victim_va, &ptr_page_table);
 						int ret = pf_update_env_page(faulted_env, victim_va, victim_frame);
 						if (ret == E_NO_PAGE_FILE_SPACE)
-							panic("page_fault_handler: no space on the page file for the victim page");
+							panic("page fault handler: no space on the page file for the victim page");
 					}
 					unmap_frame(faulted_env->env_page_directory, victim_va);
 
@@ -474,8 +478,13 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 				}
 
 				struct WorkingSetElement *overflow = LIST_LAST(&(faulted_env->page_WS_active_list));
+				if (overflow == NULL)
+					panic("page fault handler: LRU replacement with an empty aactive list");
+
 				LIST_REMOVE(&(faulted_env->page_WS_active_list), overflow);
+
 				pt_set_page_permissions(faulted_env->env_page_directory, overflow->virtual_address, 0, PERM_PRESENT);
+
 				LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), overflow);
 
 				LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), target);
