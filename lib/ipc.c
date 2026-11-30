@@ -15,8 +15,19 @@ int ipc_create_data_message(uint8 *data, uint16 length, struct Message* msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [1] ipc_create_data_message
 	//Your code is here
+	if (msg==NULL)
+			return E_MB_INV_MSG ;// if user but nothing don't stop
+		if (data==NULL || length ==0 || length > MSG_MAX_SIZE){
+			return E_MB_INV_MSG ;
+		}
+		msg->type=MSG_DATA;
+		msg->length=length;
+		memcpy(msg->data,data,length); // for but data in msg
+		return 0;
+		//Note: msg is a return param (passed by reference)
+
 	//Comment the following line
-	panic("ipc_create_data_message() is not implemented yet...!!");
+	//panic("ipc_create_data_message() is not implemented yet...!!");
 	//Note: msg is a return param (passed by reference)
 
 	return 0;
@@ -25,16 +36,39 @@ int ipc_send(uint32 destMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [4] ipc_send
 	//Your code is here
+	if (msg == NULL)
+		    return E_MB_OPER_FAILED;
+
+		if (msg->length > MSG_MAX_SIZE)
+		    return E_MB_OPER_FAILED;
+
+		if (msg->senderID != myEnv->env_id)
+		    return E_MB_OPER_FAILED;
+
+		int far = sys_ipc_send(destMailboxHandle, msg);
+		if (far < 0)
+			panic("sys_ipc_send can't send %d",far);
+		return far;
 	//Comment the following line
-	panic("ipc_send() is not implemented yet...!!");
+	//panic("ipc_send() is not implemented yet...!!");
 
 }
 int ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [6] ipc_receive
 	//Your code is here
+	if (msg==NULL)
+			return E_MB_OPER_FAILED;
+		if (msg->length > MSG_MAX_SIZE)
+			return E_MB_OPER_FAILED;
+		if (msg->receiverID != (uint32)myEnv->env_id && msg->receiverID != UINT_MAX)
+		return E_MB_OPER_FAILED;
+		int fr= sys_ipc_receive(srcMailboxHandle, msg);
+		if (fr<0)
+			panic(" failed with error %d", fr);
+		return fr ;
 	//Comment the following line
-	panic("ipc_receive() is not implemented yet...!!");
+	//panic("ipc_receive() is not implemented yet...!!");
 
 }
 int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)

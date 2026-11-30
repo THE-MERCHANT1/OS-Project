@@ -168,6 +168,25 @@ void fault_handler(struct Trapframe *tf)
 		{
 			/*============================================================================================*/
 			//TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [11] Check for invalid pointers
+			if( fault_va>=USER_LIMIT)
+						   {
+								env_exit();
+							}
+						  uint32 faulted_page_perm=pt_get_page_permissions(faulted_env->env_page_directory,fault_va);
+
+							if(!(faulted_page_perm & PERM_WRITEABLE)&&(faulted_page_perm&PERM_PRESENT))// page Read Only
+							{
+								env_exit();
+							}
+							if(fault_va>=USER_HEAP_START&&fault_va<USER_HEAP_MAX)
+							{
+
+								if(!(faulted_page_perm&PERM_UHPAGE))// page unmarked
+								{
+								env_exit();
+								}
+							}
+
 			//(e.g. pointing to unmarked user heap page, kernel or wrong access rights),
 			//your code is here
 
