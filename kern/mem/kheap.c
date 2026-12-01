@@ -67,8 +67,8 @@ void *create_buddy_space()
 			return NULL;
 		}
 
-		// Allocate & map one page (zeroed)
-		if (alloc_page(ptr_page_directory, va, PERM_WRITEABLE, 1) != 0)
+		// Allocate & map one page
+		if (alloc_page(ptr_page_directory, va, PERM_WRITEABLE, 0) != 0)
 		{
 			if (!held) release_kspinlock(&kheapLock);
 			return NULL;
@@ -85,7 +85,7 @@ void *create_buddy_space()
 
 		if (!held) release_kspinlock(&kheapLock);
 		return (void *)va;
-	panic("create_buddy_space() not implemented");
+	//panic("create_buddy_space() not implemented");
 }
 
 void  delete_buddy_space(void *va)
@@ -119,67 +119,84 @@ void *kmalloc(unsigned int size)   //fe error hena
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [6] kmalloc
 	if (size == 0)
-	            return NULL;
-	        if (size <= DYN_ALLOC_MAX_BLOCK_SIZE){
+			return NULL;
 
-	            return alloc_block(size);
-	}
-	        if (size > KERNEL_HEAP_MAX - KERNEL_HEAP_START)
-	            return NULL;
 
-	        uint32 numPages = ROUNDUP(size, PAGE_SIZE) / PAGE_SIZE;
-	        bool held = holding_kspinlock(&kheapLock);
-	        if (!held)
-	            acquire_kspinlock(&kheapLock);
+		// BLOCK ALLOCATOR
+		if (size + META_DATA_SIZE <= DYN_ALLOC_MAX_BLOCK_SIZE)
+		{
+			acquire_kspinlock(&kheapLock);
+			void *ret = alloc_block(size);
+		    release_kspinlock(&kheapLock);
+		    return ret;
+		}
 
-	        uint32 totalPages = (kheapPageAllocBreak - KERNEL_HEAP_START) / PAGE_SIZE;
-	        uint32 exactidx = 0xFFFFFFFF, worstidx = 0xFFFFFFFF, worstlen = 0;
-	        uint32 i = 0;
+		// PAGE ALLOCATOR
+		if (size > KERNEL_HEAP_MAX - KERNEL_HEAP_START)
+			return NULL;
 
-	        while (i < totalPages)
-	        {
-	            uint32 v = allocPagesAt[i];
-	            if (v == 0xFFFFFFFF) { i++; continue; }
-	            if (v != 0)          { i += v; continue; }
+		uint32 numPages = ROUNDUP(size, PAGE_SIZE) / PAGE_SIZE;
+		bool held = holding_kspinlock(&kheapLock);
 
-	            uint32 start = i;
-	            while (i < totalPages && allocPagesAt[i] == 0)
-	                i++;
-	            uint32 len = i - start;
+		if (!held) acquire_kspinlock(&kheapLock);
 
-	            if (len == numPages) { exactidx = start; break; }
-	            if (len > numPages && len > worstlen) { worstlen = len; worstidx = start; }
-	        }
+		uint32 totalPages = (kheapPageAllocBreak - KERNEL_HEAP_START) / PAGE_SIZE;
+		uint32 exactidx = 0xFFFFFFFF, worstidx = 0xFFFFFFFF, worstlen = 0;
+		uint32 i = 0;
 
-	        uint32 idx = (exactidx != 0xFFFFFFFF) ? exactidx : worstidx;
-	        if (idx == 0xFFFFFFFF)
-	        {
-	            if (kheapPageAllocBreak + numPages * PAGE_SIZE > KERNEL_HEAP_MAX)
-	            {
-	                if (!held)
-	                    release_kspinlock(&kheapLock);
-	                return NULL;
-	            }
-	            idx = totalPages;
-	            kheapPageAllocBreak += numPages * PAGE_SIZE;
-	        }
+		while (i < totalPages)
+		{
+			uint32 v = allocPagesAt[i];
+			if (v == 0xFFFFFFFF) { i++; continue; }
+			if (v != 0)          { i += v; continue; }
 
-	        uint32 va = KERNEL_HEAP_START + idx * PAGE_SIZE;
-	        for (uint32 p = 0; p < numPages; p++)
-	        {
-	            uint32 pva = va + p * PAGE_SIZE;
-	            uint32 *tbl;
-	            alloc_page(ptr_page_directory, pva, PERM_WRITEABLE, 0);
-	            get_frame_info(ptr_page_directory, pva, &tbl)->va = pva;
-	        }
-	        allocPagesAt[idx] = numPages;
+			uint32 start = i;
+			while (i < totalPages && allocPagesAt[i] == 0)
+				i++;
+			uint32 len = i - start;
 
-	        if (!held)
-	            release_kspinlock(&kheapLock);
-	        return (void*)va;
+			if (len == numPages) { exactidx = start; break; }
+			if (len > numPages && len > worstlen) { worstlen = len; worstidx = start; }
+		}
+
+		uint32 idx = (exactidx != 0xFFFFFFFF) ? exactidx : worstidx;
+		int extend = 0;
+		if (idx == 0xFFFFFFFF)
+		{
+			if (numPages > (KERNEL_HEAP_MAX - kheapPageAllocBreak) / PAGE_SIZE)
+			{
+				if (!held) release_kspinlock(&kheapLock);
+				return NULL;
+			}
+			idx = totalPages;
+			extend = 1;
+		}
+
+		uint32 va = KERNEL_HEAP_START + idx * PAGE_SIZE;
+		for (uint32 p = 0; p < numPages; p++)
+		{
+			uint32 pva = va + p * PAGE_SIZE;
+			if (alloc_page(ptr_page_directory, pva, PERM_WRITEABLE, 0) != 0)
+			{
+				for (uint32 q = 0; q < p; q++)
+					unmap_frame(ptr_page_directory, va + q * PAGE_SIZE);
+				if (!held) release_kspinlock(&kheapLock);
+				return NULL;
+			}
+			uint32 *tbl;
+			struct FrameInfo *fi = get_frame_info(ptr_page_directory, pva, &tbl);
+			if (fi) fi->va = pva;
+		}
+
+		if (extend)
+			kheapPageAllocBreak += numPages * PAGE_SIZE;
+		allocPagesAt[idx] = numPages;
+
+		if (!held) release_kspinlock(&kheapLock);
+		return (void*)va;
 
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #ALLOCATED PAGES) IS REQUIRED */
-	panic("kfree: address was not allocated");   // also catches double free
+	//panic("kfree: address was not allocated");   // also catches double free
 
 }
 
@@ -224,6 +241,20 @@ void kfree(void* virtual_address)
 
 	    allocPagesAt[idx] = 0;
 
+	    if (pageVA + num_pages * PAGE_SIZE == kheapPageAllocBreak)
+	   	    {
+	   	        uint32 total = (kheapPageAllocBreak - KERNEL_HEAP_START) / PAGE_SIZE;
+	   	        uint32 lastEnd = 0, k = 0;
+	   	        while (k < total)
+	   	        {
+	   	            uint32 v = allocPagesAt[k];
+	   	            if (v == 0xFFFFFFFF)  { k++;    lastEnd = k; }   // buddy page
+	   	            else if (v != 0)      { k += v; lastEnd = k; }   // allocation
+	   	            else                    k++;                     // free page
+	   	        }
+	   	        kheapPageAllocBreak = KERNEL_HEAP_START + lastEnd * PAGE_SIZE;
+	   	    }
+
 	    if (!held)
 	        release_kspinlock(&kheapLock);
 	//Comment the following
@@ -257,13 +288,14 @@ unsigned int kheap_virtual_address(uint32 physical_address)
 {
 	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [9] kheap_virtual_address
 	//Your code is here
-	 struct FrameInfo *ptr_frame_info = to_frame_info(physical_address);
+	if (PPN(physical_address) >= number_of_frames)
+			return 0;
 
-	    if (ptr_frame_info->va == 0)
-	    {
-	    	return 0;
-	    }
-	    return ptr_frame_info->va + PGOFF(physical_address);
+		struct FrameInfo *ptr_frame_info = to_frame_info(physical_address);
+
+		if (ptr_frame_info->va == 0)
+			return 0;
+		return ptr_frame_info->va + PGOFF(physical_address);
 	//panic("kheap_virtual_address() is not implemented yet...!!");
 }
 
