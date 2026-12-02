@@ -168,7 +168,24 @@ void fault_handler(struct Trapframe *tf)
 		{
 			/*============================================================================================*/
 			//TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [11] Check for invalid pointers
+				if( fault_va>=USER_LIMIT)
+						   {
+								env_exit();
+							}
+						  uint32 faulted_page_perm=pt_get_page_permissions(faulted_env->env_page_directory,fault_va);
 
+							if(!(faulted_page_perm & PERM_WRITEABLE)&&(faulted_page_perm&PERM_PRESENT))// page Read Only
+							{
+								env_exit();
+							}
+							if(fault_va>=USER_HEAP_START&&fault_va<USER_HEAP_MAX)
+							{
+
+								if(!(faulted_page_perm&PERM_UHPAGE))// page unmarked
+								{
+								env_exit();
+								}
+							}
 			/*============================================================================================*/
 		}
 
@@ -264,10 +281,33 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 	uint32 activeWSSize = env_page_ws_get_size(faulted_env);
 #endif
 	uint32 page_va = ROUNDDOWN(fault_va, PAGE_SIZE);
+
 	if(activeWSSize + secondWSSize < (faulted_env->page_WS_max_size))
 	{
 		if(isPageReplacmentAlgorithmFIFO())
 		{
+			struct FrameInfo *ptr_frame;
+
+						allocate_frame(&ptr_frame);
+						map_frame(faulted_env->env_page_directory,ptr_frame,page_va,PERM_USER|PERM_WRITEABLE);
+
+						int Page_Reading=pf_read_env_page(faulted_env, (void*)page_va);
+
+						if(Page_Reading==E_PAGE_NOT_EXIST_IN_PF)
+						{
+							if(!(page_va>=USTACKBOTTOM&&page_va<USTACKTOP)&&!(page_va>=USER_HEAP_START&&page_va<USER_HEAP_MAX))
+							{
+								unmap_frame(faulted_env->env_page_directory, page_va);
+								env_exit();
+							}
+						}
+						struct WorkingSetElement* element=env_page_ws_list_create_element(faulted_env, page_va);
+						LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list),element);
+
+						if ((int)LIST_SIZE(&(faulted_env->page_WS_active_list)) >= faulted_env->page_WS_max_size)
+							faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
+						else
+							faulted_env->page_last_WS_element = NULL;
 		}
 		else if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX)) //modified
 		{

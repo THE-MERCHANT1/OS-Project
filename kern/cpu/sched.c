@@ -66,7 +66,7 @@ fos_scheduler(void)
 	c->proc = 0;
 	c->scheduler_status = SCH_STARTED;
 	cpuclk_start();
-	
+
 	//This variable should be set to the next environment to be run (if any)
 	struct Env* next_env = NULL;
 
@@ -371,8 +371,10 @@ struct Env* fos_scheduler_MLFQ()
 					next_env=dequeue(&ProcessQueues.env_ready_queues[i]);
 					if(quantums[i]>0){
 					cpuclk_set_counter(quantums[i]);
+					cpuclk_start();
 					}
 					else{cpuclk_stop();}
+
 					return next_env;
 				}
 			}
