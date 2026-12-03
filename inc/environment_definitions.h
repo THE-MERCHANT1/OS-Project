@@ -151,8 +151,8 @@ struct Env {
 	//================
 	struct Trapframe *env_tf;// Saved registers during the trap (at the top of the user kernel stack)
 	struct Context *context; // Saved registers for context switching (env <--> scheduler) (below the trap frame at the user kernel stack)
-	void* channel;			 // Address of the channel that it's blocked (sleep) on it
-
+	void* channel;	// Address of the channel that it's blocked (sleep) on it
+	uint32 enqueue_tick;
 	//================
 	/*ADDRESS SPACE*/
 	//================

@@ -168,27 +168,24 @@ void fault_handler(struct Trapframe *tf)
 		{
 			/*============================================================================================*/
 			//TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [11] Check for invalid pointers
-			//(e.g. pointing to unmarked user heap page, kernel or wrong access rights),
-			//your code is here
-			  if( fault_va>=USER_LIMIT)
-			   {
-					env_exit();
-				}
-			  uint32 faulted_page_perm=pt_get_page_permissions(faulted_env->env_page_directory,fault_va);
+				if( fault_va>=USER_LIMIT)
+						   {
+								env_exit();
+							}
+						  uint32 faulted_page_perm=pt_get_page_permissions(faulted_env->env_page_directory,fault_va);
 
-				if(!(faulted_page_perm & PERM_WRITEABLE)&&(faulted_page_perm&PERM_PRESENT))// page Read Only
-				{
-					env_exit();
-				}
-				if(fault_va>=USER_HEAP_START&&fault_va<USER_HEAP_MAX)
-				{
+							if(!(faulted_page_perm & PERM_WRITEABLE)&&(faulted_page_perm&PERM_PRESENT))// page Read Only
+							{
+								env_exit();
+							}
+							if(fault_va>=USER_HEAP_START&&fault_va<USER_HEAP_MAX)
+							{
 
-					if(!(faulted_page_perm&PERM_UHPAGE))// page unmarked
-					{
-					env_exit();
-					}
-				}
-
+								if(!(faulted_page_perm&PERM_UHPAGE))// page unmarked
+								{
+								env_exit();
+								}
+							}
 			/*============================================================================================*/
 		}
 
@@ -283,60 +280,229 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 	int iWS =faulted_env->page_last_WS_index;
 	uint32 activeWSSize = env_page_ws_get_size(faulted_env);
 #endif
+	uint32 page_va = ROUNDDOWN(fault_va, PAGE_SIZE);
+
 	if(activeWSSize + secondWSSize < (faulted_env->page_WS_max_size))
 	{
 		if(isPageReplacmentAlgorithmFIFO())
 		{
-			//TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [12] Placement
-			//Your code is here
-			//Comment the following line
-			uint32 page_va=ROUNDDOWN(fault_va,PAGE_SIZE);
 			struct FrameInfo *ptr_frame;
 
-			allocate_frame(&ptr_frame);
-			map_frame(faulted_env->env_page_directory,ptr_frame,page_va,PERM_USER|PERM_WRITEABLE);
+						allocate_frame(&ptr_frame);
+						map_frame(faulted_env->env_page_directory,ptr_frame,page_va,PERM_USER|PERM_WRITEABLE);
 
-			int Page_Reading=pf_read_env_page(faulted_env, (void*)page_va);
+						int Page_Reading=pf_read_env_page(faulted_env, (void*)page_va);
 
-			if(Page_Reading==E_PAGE_NOT_EXIST_IN_PF)
-			{
-				if(!(page_va>=USTACKBOTTOM&&page_va<USTACKTOP)&&!(page_va>=USER_HEAP_START&&page_va<USER_HEAP_MAX))
-				{
-					unmap_frame(faulted_env->env_page_directory, page_va);
-					env_exit();
-				}
-			}
-			struct WorkingSetElement* element=env_page_ws_list_create_element(faulted_env, page_va);
-			LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list),element);
+						if(Page_Reading==E_PAGE_NOT_EXIST_IN_PF)
+						{
+							if(!(page_va>=USTACKBOTTOM&&page_va<USTACKTOP)&&!(page_va>=USER_HEAP_START&&page_va<USER_HEAP_MAX))
+							{
+								unmap_frame(faulted_env->env_page_directory, page_va);
+								env_exit();
+							}
+						}
+						struct WorkingSetElement* element=env_page_ws_list_create_element(faulted_env, page_va);
+						LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list),element);
 
-
-
-
-			//panic("page_fault_handler().FIFO PLACEMENT is not implemented yet...!!");
+						if ((int)LIST_SIZE(&(faulted_env->page_WS_active_list)) >= faulted_env->page_WS_max_size)
+							faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
+						else
+							faulted_env->page_last_WS_element = NULL;
 		}
-		else if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
+		else if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX)) //modified
 		{
 			//TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [2] LRU Placement
 			//Your code is here
+			struct WorkingSetElement *found = NULL;
+			struct WorkingSetElement *element;
+			LIST_FOREACH(element, &(faulted_env->page_WS_second_list), WorkingSetElement) //second list
+			{
+				if (element->virtual_address == page_va)
+				{
+					found = element;
+					break;
+				}
+			}
+
+			if (found != NULL)
+			{
+				LIST_REMOVE(&(faulted_env->page_WS_second_list), found);
+				pt_set_page_permissions(faulted_env->env_page_directory, page_va, PERM_PRESENT, 0);
+			}
+
+			int active_max = faulted_env->page_WS_max_size - faulted_env->page_2nd_WS_size;  //ws size
+
+			if ((int)LIST_SIZE(&(faulted_env->page_WS_active_list)) >= active_max)
+			{
+				struct WorkingSetElement *overflow = LIST_LAST(&(faulted_env->page_WS_active_list)); //remove last from WS
+				LIST_REMOVE(&(faulted_env->page_WS_active_list), overflow);
+
+				pt_set_page_permissions(faulted_env->env_page_directory,
+										overflow->virtual_address, 0, PERM_PRESENT);
+
+				LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), overflow);  //put overflow in the head
+			}
+
+			if (found != NULL)
+			{
+				LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), found);  // put item from 2nd list in head of WS
+			}
+			else
+			{
+				struct FrameInfo *new_frame = NULL;
+				allocate_frame(&new_frame);
+				map_frame(faulted_env->env_page_directory, new_frame, page_va, PERM_USER | PERM_WRITEABLE);
+
+				int rd = pf_read_env_page(faulted_env, (void *)page_va);
+				if (rd == E_PAGE_NOT_EXIST_IN_PF)
+				{
+					int is_stack = (page_va >= USTACKBOTTOM && page_va < USTACKTOP);
+					int is_heap  = (page_va >= USER_HEAP_START && page_va < USER_HEAP_MAX);
+					if (!is_stack && !is_heap)
+						env_exit();
+				}
+
+				struct WorkingSetElement *new_element = env_page_ws_list_create_element(faulted_env, page_va);
+				LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), new_element);
+			}
+
+			if ((int)LIST_SIZE(&(faulted_env->page_WS_active_list)) >= active_max)  //Handle the overflow element
+				faulted_env->page_last_WS_element = LIST_LAST(&(faulted_env->page_WS_active_list));
+			else
+				faulted_env->page_last_WS_element = NULL;
+
 			//Comment the following line
-			panic("page_fault_handler().LRU PLACEMENT is not implemented yet...!!");
+			//panic("page_fault_handler().LRU PLACEMENT is not implemented yet...!!");
 		}
 	}
 	else
 	{
-		if (isPageReplacmentAlgorithmFIFO())
+		if (isPageReplacmentAlgorithmFIFO())   // not sure but need another check
 		{
 			//TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [1] FIFO Replacement
 			//Your code is here
+			struct WorkingSetElement *victim = faulted_env->page_last_WS_element;
+			if (victim == NULL)
+				panic("page_fault_handler: FIFO replacement with a non-full working set");
+			uint32 victim_va = victim->virtual_address;
+
+			if (faulted_env->page_last_WS_element == NULL)
+				panic("page_fault_handler: FIFO replacement with a non-full working set");
+
+			uint32 victim_perms = pt_get_page_permissions(faulted_env->env_page_directory, victim_va);
+			int victim_modified = (victim_perms & PERM_MODIFIED) != 0;
+
+			if (victim_modified)
+				{
+					uint32 *ptr_page_table = NULL;
+					struct FrameInfo *victim_frame =
+					get_frame_info(faulted_env->env_page_directory, victim_va, &ptr_page_table);
+					int ret = pf_update_env_page(faulted_env, victim_va, victim_frame);
+					if (ret == E_NO_PAGE_FILE_SPACE)
+						panic("page_fault_handler: no space on the page file for the victim page");
+				}
+
+			unmap_frame(faulted_env->env_page_directory, victim_va);  //remove from ram
+
+			struct FrameInfo *new_frame = NULL;  //time for new one
+			allocate_frame(&new_frame);
+			map_frame(faulted_env->env_page_directory, new_frame, page_va, PERM_USER | PERM_WRITEABLE);
+
+
+			int rd = pf_read_env_page(faulted_env, (void *)page_va);
+			if (rd == E_PAGE_NOT_EXIST_IN_PF)
+			{
+				int is_stack = (page_va >= USTACKBOTTOM && page_va < USTACKTOP);
+				int is_heap  = (page_va >= USER_HEAP_START && page_va < USER_HEAP_MAX);
+				if (!is_stack && !is_heap)
+					env_exit();
+			}
+
+			LIST_REMOVE(&faulted_env->page_WS_active_list, victim);
+			victim->virtual_address = page_va;
+			LIST_INSERT_TAIL(&faulted_env->page_WS_active_list, victim);
+
+			faulted_env->page_last_WS_element = LIST_FIRST(&faulted_env->page_WS_active_list);
 			//Comment the following line
-			panic("page_fault_handler().FIFO REPLACEMENT is not implemented yet...!!");
+			//panic("page_fault_handler().FIFO REPLACEMENT is not implemented yet...!!");
 		}
-		else if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
+		else if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))  // need checking
 		{
 			//TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [3] LRU Replacement
 			//Your code is here
+			struct WorkingSetElement *found = NULL;
+			struct WorkingSetElement *element;
+				LIST_FOREACH(element, &(faulted_env->page_WS_second_list), WorkingSetElement)
+				{
+					if (element->virtual_address == page_va)
+					{
+						found = element;
+						break;
+					}
+				}
+
+				struct WorkingSetElement *target = NULL;
+
+				if (found != NULL)
+				{
+					LIST_REMOVE(&(faulted_env->page_WS_second_list), found);
+					pt_set_page_permissions(faulted_env->env_page_directory, page_va, PERM_PRESENT, 0);
+					target = found;
+				}
+				else
+				{
+					struct WorkingSetElement *victim = LIST_LAST(&(faulted_env->page_WS_second_list));
+
+					if (victim == NULL)
+						panic("page fault handler: LRU replacement with an empty second list");
+
+					uint32 victim_va = victim->virtual_address;
+
+					if (pt_get_page_permissions(faulted_env->env_page_directory, victim_va) & PERM_MODIFIED)
+					{
+						uint32 *ptr_page_table = NULL;
+						struct FrameInfo *victim_frame =
+							get_frame_info(faulted_env->env_page_directory, victim_va, &ptr_page_table);
+						int ret = pf_update_env_page(faulted_env, victim_va, victim_frame);
+						if (ret == E_NO_PAGE_FILE_SPACE)
+							panic("page fault handler: no space on the page file for the victim page");
+					}
+					unmap_frame(faulted_env->env_page_directory, victim_va);
+
+					struct FrameInfo *new_frame = NULL;
+					allocate_frame(&new_frame);
+					map_frame(faulted_env->env_page_directory, new_frame, page_va, PERM_USER | PERM_WRITEABLE);
+
+					int rd = pf_read_env_page(faulted_env, (void *)page_va);
+					if (rd == E_PAGE_NOT_EXIST_IN_PF)
+					{
+						int is_stack = (page_va >= USTACKBOTTOM && page_va < USTACKTOP);
+						int is_heap  = (page_va >= USER_HEAP_START && page_va < USER_HEAP_MAX);
+						if (!is_stack && !is_heap)
+							env_exit();
+					}
+
+					LIST_REMOVE(&(faulted_env->page_WS_second_list), victim);
+					victim->virtual_address = page_va;
+					target = victim;
+				}
+
+				struct WorkingSetElement *overflow = LIST_LAST(&(faulted_env->page_WS_active_list));
+				if (overflow == NULL)
+					panic("page fault handler: LRU replacement with an empty aactive list");
+
+				LIST_REMOVE(&(faulted_env->page_WS_active_list), overflow);
+
+				pt_set_page_permissions(faulted_env->env_page_directory, overflow->virtual_address, 0, PERM_PRESENT);
+
+				LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), overflow);
+
+				LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), target);
+				faulted_env->page_last_WS_element = LIST_LAST(&(faulted_env->page_WS_active_list));
+
+
 			//Comment the following line
-			panic("page_fault_handler().LRU REPLACEMENT is not implemented yet...!!");
+			//panic("page_fault_handler().LRU REPLACEMENT is not implemented yet...!!");
 		}
 	}
 
@@ -346,6 +512,3 @@ void __page_fault_handler_with_buffering(struct Env * curenv, uint32 fault_va)
 {
 	panic("this function is not required...!!");
 }
-
-
-
