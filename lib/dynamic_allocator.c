@@ -70,6 +70,7 @@ void *alloc_block(uint32 requiredSize)
 		while (BLOCK_SIZE(level) < totalalloc)
 			level++;
 
+		// Find the nearest non-empty list at this level or above
 		uint32 pos = level;
 		while (pos <= BUDDY_UPPER_LEVEL && LIST_SIZE(&freeBlockLists[pos]) == 0)
 			pos++;
@@ -77,13 +78,14 @@ void *alloc_block(uint32 requiredSize)
 		struct BlockMetaData *blk;
 		if (pos > BUDDY_UPPER_LEVEL)
 		{
+			// No block exists: new page = two level-UPPER buddies
 			void *page = create_buddy_space();
 			if (page == NULL)
 				return NULL;
 
-			blk = (struct BlockMetaData *)page;  //LEFT
+			blk = (struct BlockMetaData *)page;       // left half, used directly
 			struct BlockMetaData *right =
-					(struct BlockMetaData *)  ((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
+				(struct BlockMetaData *)((uint32)page + BLOCK_SIZE(BUDDY_UPPER_LEVEL));
 			right->level   = BUDDY_UPPER_LEVEL;
 			right->is_free = 1;
 			LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], right);
@@ -96,6 +98,7 @@ void *alloc_block(uint32 requiredSize)
 			LIST_REMOVE(&freeBlockLists[pos], blk);
 		}
 
+		// Split down: keep the left half, free the right half at each level
 		while (pos > level)
 		{
 			pos--;
@@ -176,7 +179,7 @@ Return value: a pointer to the resized block, which may or may not be the same a
 If va is NULL: behave like alloc_block(newSize).
 If newSize is 0: behave like free_block(va) and return NULL.
 If the new size fits in the current block (the block is already big enough): return va unchanged. A shrink can optionally split the block and free the unused upper half.
-If it doesn’t fit:
+If it doesnâ€™t fit:
 try to grow in place by merging with a free buddy, which only works when the buddy is free and the block is the left half
 otherwise allocate a new block with alloc_block(newSize), copy the old contents (the smaller of the old and new sizes), free the old block with free_block, and return the new address
 On failure: if the new allocation fails, return NULL and leave the old block untouched and still valid.*/

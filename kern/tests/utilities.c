@@ -642,6 +642,11 @@ void sys_utilities(char* utilityName, int value)
 		uint32* isKernPanic = (uint32*) value ;
 		*isKernPanic = __isKernPanic__ ;
 	}
+	else if (strcmp(utilityName, "__IsKernPanic__") == 0)
+	{
+		uint32* isKernPanic = (uint32*) value ;
+		*isKernPanic = __isKernPanic__ ;
+	}
 	else if (strcmp(utilityName, "__ExitAllReadyEnvs__") == 0)
 	{
 		sched_exit_all_ready_envs();
