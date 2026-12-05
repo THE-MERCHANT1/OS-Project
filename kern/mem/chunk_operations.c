@@ -9,9 +9,10 @@
 #include <kern/disk/pagefile_manager.h>
 #include <kern/proc/user_environment.h>
 #include "kheap.h"
-#include "memory_manager.h"
+#include "chunk_operations.h"
 #include <inc/queue.h>
 #include <kern/cpu/cpu.h>
+#include <kern/mem/memory_manager.h>
 
 //extern void inctst();
 

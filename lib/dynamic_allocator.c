@@ -16,6 +16,8 @@
 //==================================
 // [1] INITIALIZE BUDDY FREE LISTS:
 //==================================
+
+static void* spare_page=NULL;
 void buddy_init()
 {
 	//panic("buddy_init is not implemented yet");
@@ -79,7 +81,13 @@ void *alloc_block(uint32 requiredSize)
 		if (pos > BUDDY_UPPER_LEVEL)
 		{
 			// No block exists: new page = two level-UPPER buddies
-			void *page = create_buddy_space();
+			void *page ;
+			if(spare_page!=NULL)
+			{
+				page=spare_page;
+				spare_page=NULL;
+			}
+			else page=create_buddy_space();
 			if (page == NULL)
 				return NULL;
 
@@ -157,9 +165,13 @@ void free_block(void *va)
 					block->level = level;
 					block->is_free = 1;
 					if (level > BUDDY_UPPER_LEVEL)
+							{if(spare_page==NULL)
 							{
+								spare_page=(void*)block;
+							}
+							else{
 						delete_buddy_space((void *)block);   //retyrn page to page allocator
-								return;
+							}return;
 							}
 					LIST_INSERT_TAIL(&freeBlockLists[level], block);
 		}
