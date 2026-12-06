@@ -34,7 +34,7 @@ struct kspinlock consspinlock;			//spinlock to protect the console
 struct sleeplock conslock;				//sleeplock to protect the console
 struct ksemaphore conssem;				//semaphore to protect the console
 
-#define KB_IO_METHOD PROGRAMMED_IO		//Specify the method of handling the block/release on KBD
+#define KB_IO_METHOD INT_SLEEP		//Specify the method of handling the block/release on KBD
 struct Channel KBDchannel;				//channel of waiting for a char from KB
 struct kspinlock KBDlock;				//spinlock to protect the KBDchannel
 struct ksemaphore KBDsem;				//semaphore to manage KBD interrupts
