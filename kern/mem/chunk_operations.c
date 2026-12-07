@@ -147,7 +147,7 @@ void* sys_sbrk(int numOfPages)
 	 * NOTES:
 	 * 	1) As in real OS, allocate pages lazily. While sbrk moves the segment break, pages are not allocated
 	 * 		until the user program actually tries to access data in its heap (i.e. will be allocated via the fault handler).
-	 * 	2) Allocating additional pages for a process’ heap will fail if, for example, the free frames are exhausted
+	 * 	2) Allocating additional pages for a processâ€™ heap will fail if, for example, the free frames are exhausted
 	 * 		or the break exceed the limit of the dynamic allocator. If sys_sbrk fails, the net effect should
 	 * 		be that sys_sbrk returns (void*) -1 and that the segment break and the process heap are unaffected.
 	 * 		You might have to undo any operations you have done so far in this case.
@@ -166,21 +166,20 @@ void* sys_sbrk(int numOfPages)
 void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 {
 	//TODO: [PROJECT'26.IM#2] USER HEAP - [4] allocate_user_mem
-	//Your code is here
 	uint32 start = ROUNDDOWN(virtual_address, PAGE_SIZE);
-			uint32 end = ROUNDUP(virtual_address + size, PAGE_SIZE);
+	uint32 end = ROUNDUP(virtual_address + size, PAGE_SIZE);
 
-			for (uint32 i = start; i < end; i += PAGE_SIZE){
-				uint32 *ptr_page_table = NULL;
-				if (get_page_table(e->env_page_directory, i, &ptr_page_table) == TABLE_IN_MEMORY)
-					pt_set_page_permissions(e->env_page_directory, i, PERM_UHPAGE, 0);
-				else{
-					create_page_table(e->env_page_directory, i);
-					pt_set_page_permissions(e->env_page_directory, i, PERM_UHPAGE, 0);
-				}
-			}
+	for (uint32 i = start; i < end; i += PAGE_SIZE){
+		uint32 *ptr_page_table = NULL;
+		if (get_page_table(e->env_page_directory, i, &ptr_page_table) == TABLE_IN_MEMORY)
+			pt_set_page_permissions(e->env_page_directory, i, PERM_UHPAGE, 0);
+		else{
+			create_page_table(e->env_page_directory, i);
+			pt_set_page_permissions(e->env_page_directory, i, PERM_UHPAGE, 0);
+		}
+	}
 	//Comment the following line
-	//panic("allocate_user_mem() is not implemented yet...!!");
+//	panic("allocate_user_mem() is not implemented yet...!!");
 }
 
 //=====================================
@@ -191,18 +190,18 @@ void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 	//TODO: [PROJECT'26.IM#2] USER HEAP - [6] free_user_mem
 	//Your code is here
 	uint32 start = ROUNDDOWN(virtual_address, PAGE_SIZE);
-		uint32 end = ROUNDUP(virtual_address + size, PAGE_SIZE);
+	uint32 end = ROUNDUP(virtual_address + size, PAGE_SIZE);
 
-		for (uint32 i = start; i < end; i += PAGE_SIZE){
-			uint32 *ptr_page_table = NULL;
-			if (get_page_table(e->env_page_directory, i, &ptr_page_table) == TABLE_IN_MEMORY){
-				pt_set_page_permissions(e->env_page_directory, i, 0,PERM_UHPAGE);
-			}
-				pf_remove_env_page(e,i);
-				env_page_ws_invalidate(e,i);
+	for (uint32 i = start; i < end; i += PAGE_SIZE){
+		uint32 *ptr_page_table = NULL;
+		if (get_page_table(e->env_page_directory, i, &ptr_page_table) == TABLE_IN_MEMORY){
+			pt_set_page_permissions(e->env_page_directory, i, 0,PERM_UHPAGE);
 		}
+			pf_remove_env_page(e,i);
+			env_page_ws_invalidate(e,i);
+	}
 	//Comment the following line
-	//panic("free_user_mem() is not implemented yet...!!");
+//	panic("free_user_mem() is not implemented yet...!!");
 }
 
 //=====================================
