@@ -935,7 +935,15 @@ void delete_user_kern_stack(struct Env* e)
 	//TODO: [PROJECT'26.BONUS#3] EXIT #1 - [2] delete_user_kern_stack
 	//TODO: [PROJECT'26.BONUS#4] EXIT #2 - [2] delete_user_kern_stack
 	// Write your code here, remove the panic and write your code
-	panic("delete_user_kern_stack() is not implemented yet...!!");
+	uint32 *pointer_pagetable=NULL;
+	get_page_table(e->env_page_directory,(uint32)e->kstack, &pointer_pagetable);
+	if(pointer_pagetable==NULL){
+		panic("page table not available");
+	}
+	pointer_pagetable[PTX((uint32)e->kstack)] =PERM_PRESENT;
+	tlb_invalidate(e->env_page_directory,e->kstack);
+
+//	panic("delete_user_kern_stack() is not implemented yet...!!");
 
 	//Delete the allocated space for the user kernel stack of this process "e"
 	//remember to delete the bottom GUARD PAGE (i.e. not mapped)
