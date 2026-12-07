@@ -475,13 +475,53 @@ void env_free(struct Env *e)
 	/*REMOVE THIS LINE BEFORE START CODING*/
 	//return;
 	/**************************************/
-	//TODO: [PROJECT'26.BONUS#3] EXIT #1 - [1] env_free
-	//TODO: [PROJECT'26.BONUS#4] EXIT #2 - [1] env_free
-	{
+	//``
+	//
+
 		//Your code is here
 		//Comment the following line
-		panic("env_free() is not implemented yet...!!");
-	}
+
+		if (rcr3() == e->env_cr3)
+			switchkvm();
+
+		ipc_delete_env_mailbox(e);
+
+		struct WorkingSetElement *w;
+		while ((w = LIST_FIRST(&e->page_WS_active_list)) != NULL)
+		{
+			unmap_frame(e->env_page_directory, w->virtual_address);
+			LIST_REMOVE(&e->page_WS_active_list, w);
+			kfree(w);
+		}
+		while ((w = LIST_FIRST(&e->page_WS_second_list)) != NULL)
+		{
+			unmap_frame(e->env_page_directory, w->virtual_address);
+			LIST_REMOVE(&e->page_WS_second_list, w);
+			kfree(w);
+		}
+		e->page_last_WS_element = NULL;
+
+		for (int i = 0; i < PDX(USER_TOP); i++)
+		{
+			if (i == PDX(VPT) || i == PDX(UVPT))
+				continue;
+			uint32 pde = e->env_page_directory[i];
+			if (pde & PERM_PRESENT)
+			{
+				kfree((void*)kheap_virtual_address(EXTRACT_ADDRESS(pde)));
+				e->env_page_directory[i] = 0;
+			}
+		}
+
+		kfree(e->env_page_directory);
+
+		if (e != get_cpu_proc() && e->kstack != NULL)
+		{
+			delete_user_kern_stack(e);
+			e->kstack = NULL;
+		}
+
+
 
 	// [*] remove the array of prepaged VAs
 	/*(ALREADY DONE for you)*/
@@ -496,8 +536,8 @@ void env_free(struct Env *e)
 	/*(ALREADY DONE for you)*/
 	free_environment(e); /*(ALREADY DONE for you)*/ // (frees the environment (returns it back to the free environment list))
 	/*========================*/
-}
 
+}
 //============================
 // 4) PLACE ENV IN EXIT QUEUE:
 //============================
@@ -949,7 +989,8 @@ void delete_user_kern_stack(struct Env* e)
 	//TODO: [PROJECT'26.BONUS#3] EXIT #1 - [2] delete_user_kern_stack
 	//TODO: [PROJECT'26.BONUS#4] EXIT #2 - [2] delete_user_kern_stack
 	// Write your code here, remove the panic and write your code
-	panic("delete_user_kern_stack() is not implemented yet...!!");
+	kfree(e->kstack);
+	//panic("delete_user_kern_stack() is not implemented yet...!!");
 
 	//Delete the allocated space for the user kernel stack of this process "e"
 	//remember to delete the bottom GUARD PAGE (i.e. not mapped)
