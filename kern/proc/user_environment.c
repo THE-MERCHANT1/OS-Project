@@ -918,8 +918,22 @@ void* create_user_kern_stack(uint32* ptr_user_page_directory)
 #if USE_KHEAP
 	//TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [10] create_user_kern_stack
 	//Your code is here
+	void *stack = kmalloc(KERNEL_STACK_SIZE);
+			if (stack == NULL)
+				panic("create_user_kern_stack: no enough kernel heap space for the stack");
+
+			uint32 *ptr_page_table = NULL;
+			get_page_table(ptr_user_page_directory, (uint32)stack, &ptr_page_table);
+			if (ptr_page_table == NULL)
+				panic("create_user_kern_stack: page table of the stack is not found");
+
+			ptr_page_table[PTX((uint32)stack)] &= ~PERM_PRESENT;
+			tlb_invalidate(ptr_user_page_directory, stack);
+
+			return stack;
+
 	//Comment the following line
-	panic("create_user_kern_stack() is not implemented yet...!!");
+	//panic("create_user_kern_stack() is not implemented yet...!!");
 
 	//allocate space for the user kernel stack.
 	//remember to leave its bottom page as a GUARD PAGE (i.e. not mapped)

@@ -7,7 +7,7 @@
 #endif
 
 #include <inc/environment_definitions.h>
-
+uint32 starvation_Threshold;
 /*2023*/
 /********* for BSD Priority Scheduler *************/
 int env_get_nice(struct Env* e) ;

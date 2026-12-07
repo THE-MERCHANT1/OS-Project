@@ -65,6 +65,7 @@ fos_scheduler(void)
 	struct CpuInfo *c = mycpu();
 	c->proc = 0;
 	c->scheduler_status = SCH_STARTED;
+	cpuclk_start();
 
 	//This variable should be set to the next environment to be run (if any)
 	struct Env* next_env = NULL;
@@ -75,6 +76,8 @@ fos_scheduler(void)
 		// Check ready queue(s) looking for process to run.
 		do
 		{
+			update_env_info(1);
+
 			//Get next env according to the current scheduler
 			next_env = sched_next[scheduler_method]() ;
 
@@ -231,12 +234,35 @@ void sched_init_MLFQ(uint8 numOfLevels, uint8 *quantumOfEachLevel, uint32 starvT
 	//=========================================
 
 	//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [2] sched_init_MLFQ
-	{
+
 		//Your code is here
 		//Comment the following line
-		panic("sched_init_MLFQ() is not implemented yet...!!");
+		num_of_ready_queues=numOfLevels;
+		quantums=kmalloc(numOfLevels * sizeof(uint8));
+		if(quantums == NULL)
+		{
+			panic("Kernel returned a NULL pointer");
 
-	}
+		}
+		for(int i=0;i<numOfLevels;i++)
+		{
+			quantums[i]=quantumOfEachLevel[i];
+		}
+		ProcessQueues.env_ready_queues=kmalloc(numOfLevels * sizeof(struct Env_Queue));
+		if(ProcessQueues.env_ready_queues==NULL)
+		{
+			panic("Kernel returned a NULL pointer");
+		}
+		for(int i=0;i<numOfLevels;i++)
+		{
+			init_queue(&ProcessQueues.env_ready_queues[i]);
+		}
+		sched_set_starv_thresh(starvThresh);
+
+
+		//panic("sched_init_MLFQ() is not implemented yet...!!");
+
+
 
 	//=========================================
 	//DON'T CHANGE THESE LINES=================
@@ -322,7 +348,38 @@ struct Env* fos_scheduler_MLFQ()
 	//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [3] fos_scheduler_MLFQ
 	//Your code is here
 	//Comment the following line
-	panic("fos_scheduler_MLFQ() is not implemented yet...!!");
+	struct Env *next_env = NULL;
+	struct Env *cur_env = get_cpu_proc();
+	if (cur_env != NULL)
+	{
+		if(cur_env->priority>=num_of_ready_queues)
+		{
+			cur_env->priority=num_of_ready_queues-1;
+		}
+		if(cur_env->priority<num_of_ready_queues-1)
+		{
+			cur_env->priority++;
+		}
+
+		cur_env->enqueue_tick=ticks;
+		enqueue(&(ProcessQueues.env_ready_queues[cur_env->priority]), cur_env);
+	}
+	for(int i=0;i<num_of_ready_queues;i++)
+			{
+				if(queue_size(&ProcessQueues.env_ready_queues[i])>0)
+				{
+					next_env=dequeue(&ProcessQueues.env_ready_queues[i]);
+					if(quantums[i]>0){
+					cpuclk_set_counter(quantums[i]);
+					cpuclk_start();
+					}
+					else{cpuclk_stop();}
+
+					return next_env;
+				}
+			}
+	return NULL;
+	//panic("fos_scheduler_MLFQ() is not implemented yet...!!");
 }
 
 //=========================
@@ -359,13 +416,35 @@ void clock_interrupt_handler(struct Trapframe* tf)
 	{
 		//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [4] clock_interrupt_handler
 		//Your code is here
+		acquire_kspinlock(&ProcessQueues.qlock);
+
+		for(int i=1;i<num_of_ready_queues;i++)
+		{
+			struct Env* env=LIST_FIRST(&ProcessQueues.env_ready_queues[i]);
+					while(env!=NULL)
+					{
+						struct Env*next=LIST_NEXT(env);
+						if(ticks-env->enqueue_tick>starvation_Threshold)
+						{
+							remove_from_queue(&ProcessQueues.env_ready_queues[i],env);
+							env->priority--;
+							env->enqueue_tick=ticks;
+							enqueue(&ProcessQueues.env_ready_queues[env->priority],env);
+						}
+						env=next;
+
+					}
+		}
+
+		release_kspinlock(&ProcessQueues.qlock);
 		//Comment the following line
-		panic("clock_interrupt_handler() is not implemented yet...!!");
+		//panic("clock_interrupt_handler() is not implemented yet...!!");
 	}
 
 	/********DON'T CHANGE THESE LINES***********/
 	ticks++ ;
 	struct Env* p = get_cpu_proc();
+	update_env_info(0) ;
 	if (p == NULL)
 	{
 		lapic_eoi();
