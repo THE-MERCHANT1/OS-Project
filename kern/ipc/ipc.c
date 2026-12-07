@@ -54,80 +54,71 @@ void free_mailbox_handle(struct Env* e, struct MailboxHandle* mailboxHandle)
 /**********************/
 int ipc_create_env_mailbox(struct Env *e, uint32 mailboxSize)
 {
-	//TODO: [PROJECT'26.IM#4] IPC#1 - [2] ipc_create_env_mailbox
-	//Your code is here
-	struct Mailbox *mb = kmalloc(sizeof(struct Mailbox));
-		if (mb == NULL)
-			return E_NO_MEM;
-		memset(mb, 0, sizeof(struct Mailbox));
-		mb->ownerID = e->env_id;
-		mb->msgsCnt = 0;
-		mb->msgsMaxCnt = mailboxSize;
-		LIST_INIT(&mb->messages);
-		init_channel(&mb->blockedSenders, "mb blocked senders");
-		init_channel(&mb->blockedReceivers, "mb blocked receivers");
-		init_kspinlock(&mb->lk, "mailbox lock");
-
-		e->myMailBox = mb;
-		//Note: this function already called in initialize_environment(...)
-		return 0;
-	//Comment the following line
-	//warn("Not Implemented Yet!");
-
-	//Note: this function already called in initialize_environment(...)
+//TODO: [PROJECT'26.IM#4] IPC#1 - [2] ipc_create_env_mailbox
+		//Your code is here
+	struct Mailbox *fm = kmalloc(sizeof(struct Mailbox));
+	if (fm == NULL)
+		return E_NO_MEM;
+	memset(fm, 0, sizeof(struct Mailbox));
+	fm->ownerID = e->env_id;
+	fm->msgsCnt = 0;
+	fm->msgsMaxCnt = mailboxSize;
+	LIST_INIT(&fm->messages);
+	init_channel(&fm->blockedSenders, "koo make  block senders");
+	init_channel(&fm->blockedReceivers, "koo make block receivers");
+	init_kspinlock(&fm->lk, "this mailbox lock");
+	e->myMailBox = fm;
 	return 0;
 }
 int ipc_delete_env_mailbox(struct Env *e)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [3] ipc_delete_env_mailbox
-	//Your code is here
-	if (e == NULL || e->myMailBox == NULL)
-				return 0;
-
-			struct Mailbox *mb = e->myMailBox;
-
-			acquire_kspinlock(&mb->lk);
-			struct Message *msg;
-			while ((msg = LIST_FIRST(&mb->messages)) != NULL)
-			{
-				LIST_REMOVE(&mb->messages, msg);
-				kfree(msg);
-			}
-			mb->msgsCnt = 0;
-
-			struct Env *sender;
-			LIST_FOREACH(sender, &(mb->blockedSenders.queue), Env)
-			{
-				struct Mailbox *smb = sender->myMailBox;
-				if (smb == NULL)
-					continue;
-
-				struct Message *inv = kmalloc(sizeof(struct Message));
-				if (inv == NULL)
-					continue;
-				memset(inv, 0, sizeof(struct Message));
-				inv->type = MSG_SEND_INV_MB;
-				inv->senderID = e->env_id;
-				inv->receiverID = sender->env_id;
-
-				acquire_kspinlock(&smb->lk);
-				LIST_INSERT_TAIL(&smb->messages, inv);
-				smb->msgsCnt++;
-				release_kspinlock(&smb->lk);
-			}
-			wakeup_all(&mb->blockedSenders);
-			memset(mb->name, 0, NAMELEN);
-			mb->ownerID = 0;
-			mb->msgsMaxCnt = 0;
-			memset(mb->senders, 0, sizeof(mb->senders));
-			memset(mb->receivers, 0, sizeof(mb->receivers));
-			release_kspinlock(&mb->lk);
-			e->myMailBox = NULL;
-			kfree(mb);
-
+		//Your code is here
+		if (e == NULL || e->myMailBox == NULL)
 			return 0;
-	//Comment the following line
-	//panic("ipc_delete_env_mailbox() is not implemented yet...!!");
+
+		struct Mailbox *fr = e->myMailBox;
+
+		acquire_kspinlock(&fr->lk);
+		struct Message *msg;
+		while ((msg = LIST_FIRST(&fr->messages)) != NULL)
+		{
+			LIST_REMOVE(&fr->messages, msg);
+			kfree(msg);
+		}
+		fr->msgsCnt = 0;
+		struct Env *sender;
+		LIST_FOREACH(sender, &(fr->blockedSenders.queue), Env)
+		{
+			struct Mailbox *smb = sender->myMailBox;
+			if (smb == NULL)
+				continue;
+
+			struct Message *inv = kmalloc(sizeof(struct Message));
+			if (inv == NULL)
+				continue;
+			memset(inv, 0, sizeof(struct Message));
+			inv->type = MSG_SEND_INV_MB;
+			inv->senderID = e->env_id;
+			inv->receiverID = sender->env_id;
+
+			acquire_kspinlock(&smb->lk);
+			LIST_INSERT_TAIL(&smb->messages, inv);
+			smb->msgsCnt++;
+			release_kspinlock(&smb->lk);
+		}
+		wakeup_all(&fr->blockedSenders);
+		memset(fr->name, 0, NAMELEN);
+		fr->ownerID = 0;
+		fr->msgsMaxCnt = 0;
+		memset(fr->senders, 0, sizeof(fr->senders));
+		memset(fr->receivers, 0, sizeof(fr->receivers));
+
+		release_kspinlock(&fr->lk);
+		e->myMailBox = NULL;
+		kfree(fr);
+
+		return 0;
 }
 int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType)
 {
@@ -146,97 +137,83 @@ int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType
 /*************************/
 int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 {
-	//TODO: [PROJECT'26.IM#4] IPC#1 - [5] sys_ipc_send
-	//Your code is here
-	if (msg == NULL || msg->length > MSG_MAX_SIZE)
-				return E_MB_INV_REQUEST;
-
-			struct Env *cur = get_cpu_proc();
-			if (destMailboxHandle != 0)
-			{
-				// TODO: IPC#2 (public mailbox via ipc_get_mailbox) - not implemented in this project
-				return E_MB_NOT_EXIST;
-			}
-			struct Env *dest = NULL;
-			if (envid2env(msg->receiverID, &dest, 0) < 0 || dest == NULL)
-				return E_MB_NOT_EXIST;
-
-			struct Mailbox *mb = dest->myMailBox;
-			if (mb == NULL)
-				return E_MB_NOT_EXIST;
-
-			acquire_kspinlock(&mb->lk);
-			while (mb->msgsCnt >= mb->msgsMaxCnt)
-			{
-				sleep(&mb->blockedSenders, &mb->lk);   // releases mb->lk, re-acquires on wake-up
-			}
-			struct Message *nm = kmalloc(sizeof(struct Message));
-			if (nm == NULL)
-			{
-				release_kspinlock(&mb->lk);
-				return E_NO_MEM;
-			}
-			memset(nm, 0, sizeof(struct Message));
-			nm->senderID   = cur->env_id;        // set by kernel (can't be forged)
-			nm->receiverID = msg->receiverID;
-			nm->type       = msg->type;          // take care of the message type
-			nm->length     = msg->length;
-			memcpy(nm->data, msg->data, msg->length);
-			LIST_INSERT_TAIL(&mb->messages, nm);
-			mb->msgsCnt++;
-
-			wakeup_one(&mb->blockedReceivers);
-
-			release_kspinlock(&mb->lk);
-			return 0;
-
-	//Comment the following line
-	//panic("sys_ipc_send() is not implemented yet...!!");
-
-}
-int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
-{
-	//TODO: [PROJECT'26.IM#4] IPC#1 - [7] sys_ipc_receive
-	//Your code is here
-	if (msg == NULL)
+//TODO: [PROJECT'26.IM#4] IPC#1 - [7] sys_ipc_send
+		//Your code is here
+		if (msg == NULL || msg->length > MSG_MAX_SIZE)
 			return E_MB_INV_REQUEST;
 
-		struct Env *cur = get_cpu_proc();
-		if (srcMailboxHandle != 0)
+		struct Env *cc = get_cpu_proc();
+
+		//Get the mailbox
+		if (destMailboxHandle != 0)
 		{
-			// TODO: IPC#2 (public mailbox via ipc_get_mailbox) - not implemented in this project
+			// TODO: IPC#2 (public mailbox via ipc_get_mailbox)
 			return E_MB_NOT_EXIST;
 		}
-
-		struct Mailbox *mb = cur->myMailBox;
-		if (mb == NULL)
+		struct Env *le = NULL;
+		if (envid2env(msg->receiverID, &le, 0) < 0 || le == NULL)
 			return E_MB_NOT_EXIST;
-
-		acquire_kspinlock(&mb->lk);
-		while (mb->msgsCnt == 0)
+		struct Mailbox *fmm = le->myMailBox;
+		if (fmm == NULL)
+			return E_MB_NOT_EXIST;
+		acquire_kspinlock(&fmm->lk);
+		while (fmm->msgsCnt >= fmm->msgsMaxCnt)
 		{
-			sleep(&mb->blockedReceivers, &mb->lk);
+			sleep(&fmm->blockedSenders, &fmm->lk); 
 		}
-		struct Message *nm = LIST_FIRST(&mb->messages);
-		LIST_REMOVE(&mb->messages, nm);
-		mb->msgsCnt--;
-		if (mb->msgsCnt == 0)
-			wakeup_all(&mb->blockedSenders);
-		else
-			wakeup_one(&mb->blockedSenders);
-		msg->senderID   = nm->senderID;
-		msg->receiverID = nm->receiverID;
-		msg->type       = nm->type;          // take care of the message type
-		msg->length     = nm->length;
-		memcpy(msg->data, nm->data, nm->length);
-
-		kfree(nm);
-
-		release_kspinlock(&mb->lk);
+		struct Message *nm = kmalloc(sizeof(struct Message));
+		if (nm == NULL)
+		{
+			release_kspinlock(&fmm->lk);
+			return E_NO_MEM;
+		}
+		memset(nm, 0, sizeof(struct Message));
+		nm->senderID   = cc->env_id;
+		nm->receiverID = msg->receiverID;
+		nm->type       = msg->type;
+		nm->length     = msg->length;
+		memcpy(nm->data, msg->data, msg->length);
+		LIST_INSERT_TAIL(&fmm->messages, nm);
+		fmm->msgsCnt++;
+		wakeup_one(&fmm->blockedReceivers);
+		release_kspinlock(&fmm->lk);
 		return 0;
-	//Comment the following line
-	//panic("sys_ipc_receive() is not implemented yet...!!");
-
+}
+int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
+{	//TODO: [PROJECT'26.IM#4] IPC#1 - [7] sys_ipc_receive
+	//Your code is here
+	if (msg == NULL)
+		return E_MB_INV_REQUEST;
+	struct Env *cc = get_cpu_proc();
+	// Get the mailbox
+	if (srcMailboxHandle != 0)
+	{
+		// TODO: IPC#2 (public mailbox via ipc_get_mailbox)
+		return E_MB_NOT_EXIST;
+	}
+	struct Mailbox *fmm = cc->myMailBox;
+	if (fmm == NULL)
+		return E_MB_NOT_EXIST;
+	acquire_kspinlock(&fmm->lk);
+	while (fmm->msgsCnt == 0)
+	{
+		sleep(&fmm->blockedReceivers, &fmm->lk);
+	}
+	struct Message *nm = LIST_FIRST(&fmm->messages);
+	LIST_REMOVE(&fmm->messages, nm);
+	fmm->msgsCnt--;
+	if (fmm->msgsCnt == 0)
+		wakeup_all(&fmm->blockedSenders);
+	else
+		wakeup_one(&fmm->blockedSenders);
+	msg->senderID   = nm->senderID;
+	msg->receiverID = nm->receiverID;
+	msg->type       = nm->type;
+	msg->length     = nm->length;
+	memcpy(msg->data, nm->data, nm->length);
+	kfree(nm);
+	release_kspinlock(&fmm->lk);
+	return 0;
 }
 int sys_ipc_create_mailbox(char *mailboxName)
 {
