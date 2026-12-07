@@ -7,7 +7,7 @@
 #include <kern/conc/channel.h>
 #include <kern/conc/sleeplock.h>
 #include <kern/conc/ksemaphore.h>
-
+#include "kern/cpu/picirq.h"
 #define SECTSIZE	512			// bytes per disk sector
 #define BLKSECTS	(BLKSIZE / SECTSIZE)	// sectors per block
 
@@ -26,7 +26,7 @@ int	ide_read(uint32 secno, void *dst, uint32 nsecs);
 int	ide_write(uint32 secno, const void *src, uint32 nsecs);
 
 
-#define DISK_IO_METHOD PROGRAMMED_IO 	//Specify the method of handling the block/release on DISK
+#define DISK_IO_METHOD INT_SLEEP 	//Specify the method of handling the block/release on DISK
 
 #if DISK_IO_METHOD == INT_SLEEP
 struct Channel DISKchannel;				//channel of waiting for DISK

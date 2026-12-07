@@ -23,12 +23,10 @@ int ipc_create_data_message(uint8 *data, uint16 length, struct Message* msg)
 		msg->type=MSG_DATA;
 		msg->length=length;
 		memcpy(msg->data,data,length); // for but data in msg
-		return 0;
-		//Note: msg is a return param (passed by reference)
 
-	//Comment the following line
-	//panic("ipc_create_data_message() is not implemented yet...!!");
-	//Note: msg is a return param (passed by reference)
+
+
+
 
 	return 0;
 }
@@ -49,8 +47,7 @@ int ipc_send(uint32 destMailboxHandle, struct Message *msg)
 		if (far < 0)
 			panic("sys_ipc_send can't send %d",far);
 		return far;
-	//Comment the following line
-	//panic("ipc_send() is not implemented yet...!!");
+
 
 }
 int ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
@@ -67,8 +64,7 @@ int ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 		if (fr<0)
 			panic(" failed with error %d", fr);
 		return fr ;
-	//Comment the following line
-	//panic("ipc_receive() is not implemented yet...!!");
+
 
 }
 int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)

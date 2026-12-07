@@ -25,58 +25,69 @@ FUNCTIONS:	to_physical_address, get_frame_info, tlb_invalidate
 #include <kern/cpu/sched.h>
 #include <kern/disk/pagefile_manager.h>
 #include "kheap.h"
+extern struct kspinlock kheapLock;
 
-
-
+static struct WS_List To_Be_FREED;
 
 
 static void free_frame_from_each_process(void)
 {
 	struct Env *cur = get_cpu_proc();
-	for(int i=0;i<NENV;i++)
+	for (int i = 0; i < NENV; i++)
 	{
-		struct Env *e=&envs[i];
+		struct Env *e = &envs[i];
 
-		if(e==cur)
+		if (e == cur)
 			continue;
-		if(e->env_status!=ENV_READY&&e->env_status!=ENV_BLOCKED&&e->env_status!=ENV_RUNNING)
+		if (e->env_status != ENV_READY && e->env_status != ENV_BLOCKED && e->env_status != ENV_RUNNING)
 			continue;
 
-		struct WS_List *list=NULL;
-		struct WorkingSetElement *victim;
-		if(isPageReplacmentAlgorithmFIFO())
-		{
-			list=&e->page_WS_active_list;
-			victim=LIST_LAST(list);
-		}
-		if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
-		{
-			list=&e->page_WS_second_list;
-			victim=LIST_LAST(list);
-		}
-		if(victim==NULL)
-		{
-			continue;
-		}
+		struct WS_List *list = NULL;
+		struct WorkingSetElement *victim = NULL;
 
-		uint32 va=victim->virtual_address;
-		int perms=pt_get_page_permissions(e->env_page_directory, va);
-		if(perms&PERM_MODIFIED)
+		if (isPageReplacmentAlgorithmFIFO())
 		{
-			uint32* pageTable=NULL;
-			struct FrameInfo *ff=get_frame_info(e->env_page_directory,va,&pageTable);
-			if(ff!=NULL&&pf_update_env_page(e, va, ff) == E_NO_PAGE_FILE_SPACE)
-			{
-				panic("No Space In The Page File!");
-			}
+			list = &e->page_WS_active_list;
+			victim = LIST_FIRST(list);
 		}
-		unmap_frame(e->env_page_directory,va);
-		LIST_REMOVE(list,victim);
-		kfree(victim);
+		else if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
+		{
+			list = &e->page_WS_second_list;
+			victim = LIST_LAST(list);
+		}
+		if (victim == NULL)
+			continue;
+
+		uint32 va = victim->virtual_address;
+
+		LIST_REMOVE(list, victim);            // off the WS first
 		e->page_last_WS_element = NULL;
 
-	}
+		if (pt_get_page_permissions(e->env_page_directory, va) & PERM_MODIFIED)
+		{
+			uint32 *pageTable = NULL;
+			struct FrameInfo *ff = get_frame_info(e->env_page_directory, va, &pageTable);
+			if (ff != NULL)
+			{
+				pushcli();
+				uint32 oldCR3 = rcr3();
+				lcr3(e->env_cr3);
+				int ret = pf_update_env_page(e, va, ff);
+				lcr3(oldCR3);
+				popcli();
 
+				if (ret == E_NO_PAGE_FILE_SPACE)
+					panic("No Space In The Page File!");
+			}
+		}
+
+		unmap_frame(e->env_page_directory, va);   // this is what actually frees the frame
+
+		bool h = holding_kspinlock(&MemFrameLists.mfllock);
+		if (!h) acquire_kspinlock(&MemFrameLists.mfllock);
+		LIST_INSERT_HEAD(&To_Be_FREED, victim);
+		if (!h) release_kspinlock(&MemFrameLists.mfllock);
+	}
 }
 
 
@@ -207,41 +218,42 @@ int allocate_frame(struct FrameInfo **ptr_frame_info)
 {
 	bool lock_already_held = holding_kspinlock(&MemFrameLists.mfllock);
 	if (!lock_already_held)
-	{
 		acquire_kspinlock(&MemFrameLists.mfllock);
-	}
 	{
 		*ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
-		int c = 0;
 		if (*ptr_frame_info == NULL)
 		{
 			//TODO: [PROJECT'26.BONUS#2] FREE RAM WHEN FULL - krealloc
-			//Your code is here
-			//Comment the following line
+			if (!lock_already_held) release_kspinlock(&MemFrameLists.mfllock);
+			free_frame_from_each_process();
+			if (!lock_already_held) acquire_kspinlock(&MemFrameLists.mfllock);
+
+			*ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
 			if (*ptr_frame_info == NULL)
-			{
-
-				free_frame_from_each_process();
-
-				*ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
-				if (*ptr_frame_info == NULL)
-					panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
-			}
-
-
-
-			//panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
+				panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
 		}
 
-		LIST_REMOVE(&MemFrameLists.free_frame_list,*ptr_frame_info);
-
+		LIST_REMOVE(&MemFrameLists.free_frame_list, *ptr_frame_info);
 		initialize_frame_info(*ptr_frame_info);
 	}
 	if (!lock_already_held)
 	{
 		release_kspinlock(&MemFrameLists.mfllock);
-	}
 
+		if (!LIST_EMPTY(&To_Be_FREED) && !holding_kspinlock(&kheapLock))
+		{
+			struct WorkingSetElement *w;
+			while (1)
+			{
+				acquire_kspinlock(&MemFrameLists.mfllock);
+				w = LIST_FIRST(&To_Be_FREED);
+				if (w) LIST_REMOVE(&To_Be_FREED, w);
+				release_kspinlock(&MemFrameLists.mfllock);
+				if (!w) break;
+				kfree(w);
+			}
+		}
+	}
 	return 0;
 }
 

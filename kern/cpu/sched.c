@@ -24,6 +24,7 @@ uint32 isSchedMethodPRIRR(){return(scheduler_method == SCH_PRIRR); }
 //===================================================================================//
 static struct Env* (*sched_next[])(void) = {
 		[SCH_RR]    fos_scheduler_RR,
+
 		[SCH_MLFQ]  fos_scheduler_MLFQ,
 		[SCH_BSD]   fos_scheduler_BSD,
 		[SCH_PRIRR]   fos_scheduler_PRIRR,
@@ -96,6 +97,7 @@ fos_scheduler(void)
 				next_env->env_status = ENV_RUNNING;
 
 				//Context switch to it
+				char *kst = next_env->kstack;
 				context_switch(&(c->scheduler), next_env->context);
 
 				//ensure that the qlock is still held after returning from the process
@@ -116,10 +118,16 @@ fos_scheduler(void)
 				}
 				else
 				{
-					//cprintf("scheduler: process %d is BLOCKED/EXITED\n", c->proc->env_id);
 					switchkvm();
-					struct Env* __e__ = c->proc;
-					set_cpu_proc(NULL);
+						struct Env* __e__ = c->proc;
+						set_cpu_proc(NULL);
+						if (status == ENV_EXIT || status == ENV_FREE)
+						{
+							kfree(kst);
+							if (status == ENV_EXIT)
+								__e__->kstack = NULL;
+						}
+
 				}
 			}
 		} while(next_env);

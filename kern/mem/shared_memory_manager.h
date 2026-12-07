@@ -7,6 +7,7 @@
 #include <kern/conc/kspinlock.h>
 #include <kern/conc/sleeplock.h>
 
+static void free_frame_from_each_process(void);
 /******************************************************************************/
 //TODO: [PROJECT'26.IM#6] SHARED MEMORY - [0] GIVEN DATA
 struct Share
