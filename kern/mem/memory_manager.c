@@ -29,6 +29,60 @@ FUNCTIONS:	to_physical_address, get_frame_info, tlb_invalidate
 
 
 
+
+static void free_frame_from_each_process(void)
+{
+	struct Env *cur = get_cpu_proc();
+	for(int i=0;i<NENV;i++)
+	{
+		struct Env *e=&envs[i];
+
+		if(e==cur)
+			continue;
+		if(e->env_status!=ENV_READY&&e->env_status!=ENV_BLOCKED&&e->env_status!=ENV_RUNNING)
+			continue;
+
+		struct WS_List *list=NULL;
+		struct WorkingSetElement *victim;
+		if(isPageReplacmentAlgorithmFIFO())
+		{
+			list=&e->page_WS_active_list;
+			victim=LIST_LAST(list);
+		}
+		if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
+		{
+			list=&e->page_WS_second_list;
+			victim=LIST_LAST(list);
+		}
+		if(victim==NULL)
+		{
+			continue;
+		}
+
+		uint32 va=victim->virtual_address;
+		int perms=pt_get_page_permissions(e->env_page_directory, va);
+		if(perms&PERM_MODIFIED)
+		{
+			uint32* pageTable=NULL;
+			struct FrameInfo *ff=get_frame_info(e->env_page_directory,va,&pageTable);
+			if(ff!=NULL&&pf_update_env_page(e, va, ff) == E_NO_PAGE_FILE_SPACE)
+			{
+				panic("No Space In The Page File!");
+			}
+		}
+		unmap_frame(e->env_page_directory,va);
+		LIST_REMOVE(list,victim);
+		kfree(victim);
+		e->page_last_WS_element = NULL;
+
+	}
+
+}
+
+
+
+
+
 void tlb_invalidate(uint32 *ptr_page_directory, void *virtual_address)
 {
 	// Flush the entry only if we're modifying the current address space.
@@ -164,7 +218,19 @@ int allocate_frame(struct FrameInfo **ptr_frame_info)
 			//TODO: [PROJECT'26.BONUS#2] FREE RAM WHEN FULL - krealloc
 			//Your code is here
 			//Comment the following line
-			panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
+			if (*ptr_frame_info == NULL)
+			{
+
+				free_frame_from_each_process();
+
+				*ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
+				if (*ptr_frame_info == NULL)
+					panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
+			}
+
+
+
+			//panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
 		}
 
 		LIST_REMOVE(&MemFrameLists.free_frame_list,*ptr_frame_info);
